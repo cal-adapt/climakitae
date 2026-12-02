@@ -273,13 +273,13 @@ class BiasAdjustModelToStation(DataProcessor):
 
         # Finally, a warning if the window is < 29 days (+/- 2 weeks) + recommendation
         if self.window < 697:
-            raise UserWarning(
-                f"Window={self.window} hours is shorter than recommended and will "
+            logger.warning(
+                f"Window=%s hours is shorter than recommended and will "
                 "overfit to the observations' day-to-day variability (i.e., inject "
                 "artificial day-to-day noise to the adjusted simulation data). "
                 "We recommend a window of at least 697 hours (+/- 14 days + 1 hour "
                 "to ensure a symmetric window). Re-run with an updated window or "
-                "exercise caution when evaluating these results!"
+                "exercise caution when evaluating these results!", self.window
             )
 
     def _preprocess_hdp(self, ds: xr.Dataset, hdp_variable: str = "tas") -> xr.Dataset:
