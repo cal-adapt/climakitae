@@ -128,14 +128,14 @@ _QDM_LOG_REFERENCE = (
 
 @register_processor("bias_adjust_model_to_station", priority=60)
 class BiasAdjustModelToStation(DataProcessor):
-    """Bias-adjust gridded climate data to weather station locations using QDM.
+    """Bias-adjust hourly gridded climate data to weather station locations using QDM.
 
-    This processor applies Quantile Delta Mapping (QDM) bias adjustment to gridded
-    climate model data using historical observations from HDP (Historical Data
-    Platform) weather stations. The method corrects for systematic biases in
-    climate model output by matching the statistical distribution of model data
+    This processor applies Quantile Delta Mapping (QDM) bias adjustment to **hourly**
+    gridded climate model data using historical observations from HDP (Historical
+    Data Platform) weather stations. The method corrects for systematic biases in
+    climate model output by aligning the statistical distribution of model data
     to observed data during a historical training period, then applying these
-    corrections to future projections.
+    adjustment factors to future projections.
 
     The processor handles:
     - Loading HDP station observations from the HDP intake-esm catalog
@@ -246,11 +246,11 @@ class BiasAdjustModelToStation(DataProcessor):
         self.catalog: Union[DataCatalog, object] = UNSET
         self.needs_catalog = True
 
-        # Validate grouping window >= 24 hours
-        if self.window < 24:
+        # Validate grouping window >= 24 + 1 hours
+        if self.window < 25:
             raise ValueError(
                 f"Invalid window={self.window} hours: for hourly data, `window` must be "
-                "at least 24 hours (24 time steps) so grouping windows span "
+                "at least 25 hours (+/- 12 time steps) so grouping windows span "
                 "at least one full day rather than a fraction of a day."
             )
 
@@ -261,8 +261,8 @@ class BiasAdjustModelToStation(DataProcessor):
                 raise ValueError(
                     f"Invalid window={self.window} hours for hourly data grouped by dayofyear: "
                     "(window - 1) must be divisible by 24 and yield an odd number of days "
-                    "so the window is symmetric in full days around each dayofyear. "
-                    "Use values like 61*24 + 1 (1465 hours) or 91*24 + 1 (2185 hours)."
+                    "so the window is symmetric in full days around each dayofyear + 1 hour "
+                    "to ensure a symmetric window. Use values like 1465 (61 days*24 + 1)."
                 )
         else:
             if self.window % 2 == 0:
@@ -270,6 +270,17 @@ class BiasAdjustModelToStation(DataProcessor):
                     f"Invalid window={self.window} for group='{self.group}': "
                     "window must be an odd number of time steps so the rolling window is symmetric."
                 )
+
+        # Finally, a warning if the window is < 29 days (+/- 2 weeks) + recommendation
+        if self.window < 697:
+            raise UserWarning(
+                f"Window={self.window} hours is shorter than recommended and will "
+                "overfit to the observations' day-to-day variability (i.e., inject "
+                "artificial day-to-day noise to the adjusted simulation data). "
+                "We recommend a window of at least 697 hours (+/- 14 days + 1 hour "
+                "to ensure a symmetric window). Re-run with an updated window or "
+                "exercise caution when evaluating these results!"
+            )
 
     def _preprocess_hdp(self, ds: xr.Dataset, hdp_variable: str = "tas") -> xr.Dataset:
         """Preprocess HDP station data for bias adjustment.
