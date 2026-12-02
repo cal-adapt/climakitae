@@ -279,7 +279,8 @@ class BiasAdjustModelToStation(DataProcessor):
                 "artificial day-to-day noise to the adjusted simulation data). "
                 "We recommend a window of at least 697 hours (+/- 14 days + 1 hour "
                 "to ensure a symmetric window). Re-run with an updated window or "
-                "exercise caution when evaluating these results!", self.window
+                "exercise caution when evaluating these results!",
+                self.window,
             )
 
     def _preprocess_hdp(self, ds: xr.Dataset, hdp_variable: str = "tas") -> xr.Dataset:
