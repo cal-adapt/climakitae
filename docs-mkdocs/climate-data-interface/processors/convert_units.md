@@ -45,6 +45,9 @@ flowchart TD
 The processor accepts either a shared target-unit string or a
 `{variable_id: target_unit}` mapping. Source units are read from each variable's `units` attribute.
 
+Pass the mapping directly to `convert_units`, without a `by_variable` wrapper.
+Only `metric_calc` uses `by_variable` for per-variable settings.
+
 ```python
 .processes({"convert_units": "<target unit>"})
 ```
