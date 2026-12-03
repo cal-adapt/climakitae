@@ -792,7 +792,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
         gr_da.name = "tas"
         gr_da.attrs["units"] = "K"
 
-        with pytest.raises(ValueError, match="model data only covers"):
+        with pytest.raises(ValueError, match="not enough coverage"):
             proc._bias_adjust_model_data(obs_da, gr_da)
 
     @pytest.mark.advanced
@@ -817,7 +817,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
         gr_da.name = "tas"
         gr_da.attrs["units"] = "K"
 
-        with pytest.raises(ValueError, match="model data only covers 0 year"):
+        with pytest.raises(ValueError, match=r"model data \(0 year"):
             proc._bias_adjust_model_data(obs_da, gr_da)
 
 

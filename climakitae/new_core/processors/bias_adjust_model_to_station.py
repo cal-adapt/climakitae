@@ -581,34 +581,29 @@ class BiasAdjustModelToStation(DataProcessor):
             gridded_da_historical.shape,
         )
 
-        # Attribute a training-window shortfall to the model or the station
-        # before narrowing/aligning the two, since their intersection below
-        # would otherwise obscure which source is responsible (e.g. the
-        # model's historical run ending years before the station's own
-        # record does).
+        # Check the model's and station's own coverage before
+        # narrowing/aligning the two, since their intersection below would
+        # otherwise obscure whether a shortfall comes from the model (e.g.
+        # a historical run ending years before the station's own record
+        # does) or the station.
         model_years, model_start, model_end = _time_coverage(gridded_da_historical)
         station_years, station_start, station_end = _time_coverage(
             obs_da.sel(time=training_slice)
         )
 
-        if model_years < _REQUIRED_TRAINING_YEARS:
+        if (
+            model_years < _REQUIRED_TRAINING_YEARS
+            or station_years < _REQUIRED_TRAINING_YEARS
+        ):
             raise ValueError(
                 f"BiasAdjustModelToStation: for station(s) {station_label}, "
-                f"model data only covers {model_years} year(s) "
-                f"({model_start} to {model_end}) within "
-                f"historical_slice=({hist_start}, {hist_end}); "
-                f"{_REQUIRED_TRAINING_YEARS} are required. Choose a "
-                f"different {_REQUIRED_TRAINING_YEARS}-year historical_slice "
-                f"within the model's historical coverage."
-            )
-        if station_years < _REQUIRED_TRAINING_YEARS:
-            raise ValueError(
-                f"BiasAdjustModelToStation: station(s) {station_label} only "
-                f"have {station_years} year(s) of data ({station_start} to "
+                f"there is not enough coverage between the model data "
+                f"({model_years} year(s), {model_start} to {model_end}) and "
+                f"station data ({station_years} year(s), {station_start} to "
                 f"{station_end}) within historical_slice=({hist_start}, "
-                f"{hist_end}); {_REQUIRED_TRAINING_YEARS} are required. "
-                f"Choose a different {_REQUIRED_TRAINING_YEARS}-year "
-                f"historical_slice or station."
+                f"{hist_end}); {_REQUIRED_TRAINING_YEARS} years are "
+                f"required. Consider choosing a different station period or "
+                f"adding an SSP."
             )
 
         # Narrow obs data to roughly the (historical_slice-bounded) gridded
@@ -628,17 +623,6 @@ class BiasAdjustModelToStation(DataProcessor):
             "Final obs period shape: %s",
             obs_da.shape,
         )
-
-        n_training_years, t_start, t_end = _time_coverage(gridded_da_historical)
-        if n_training_years < _REQUIRED_TRAINING_YEARS:
-            raise ValueError(
-                f"BiasAdjustModelToStation: station(s) {station_label} only "
-                f"have {n_training_years} year(s) of overlapping data "
-                f"({t_start} to {t_end}) once model and station data are "
-                f"aligned to the same calendar days; "
-                f"{_REQUIRED_TRAINING_YEARS} are required. Choose a "
-                f"different {_REQUIRED_TRAINING_YEARS}-year historical_slice."
-            )
 
         # Check if data has a 'sim' dimension from concatenation
         # QDM must be trained and applied separately for each simulation
