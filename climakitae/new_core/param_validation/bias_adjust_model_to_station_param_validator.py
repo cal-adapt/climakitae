@@ -421,13 +421,12 @@ def _validate_window(window: Any) -> bool:
 
     if window < 672:
         msg = (
-            f"'window'=%s hours is shorter than recommended and will "
+            f"'window'={window} hours is shorter than recommended and will "
             "overfit to the observations' day-to-day variability (i.e., inject "
             "artificial day-to-day noise to the adjusted simulation data). "
             "We recommend a window of at least 672 hours (+/- 14 days) "
             "Re-run with an updated window or exercise caution when evaluating "
-            "these results!",
-            window,
+            "these results!"
         )
         logger.warning(msg)
         return True

@@ -130,7 +130,7 @@ _QDM_LOG_REFERENCE = (
 class BiasAdjustModelToStation(DataProcessor):
     """Bias-adjust hourly gridded climate data to weather station locations using QDM.
 
-    This processor applies Quantile Delta Mapping (QDM) bias adjustment to **hourly**
+    This processor applies Quantile Delta Mapping (QDM) bias adjustment to hourly
     gridded climate model data using historical observations from HDP (Historical
     Data Platform) weather stations. The method corrects for systematic biases in
     climate model output by aligning the statistical distribution of model data
@@ -160,7 +160,8 @@ class BiasAdjustModelToStation(DataProcessor):
     historical_slice : tuple[int, int], optional
         Start and end years for historical training period (default: (1980, 2014))
     window : int, optional
-        Window size in hours for grouping (default: 2160, +/- 45 days).
+        Window size in hours for grouping (default: 2160, +/- 45 days). Used to pad
+        the group with data from adjacent groups.
     nquantiles : int, optional
         Number of quantiles for QDM training (default: 20)
     group : str, optional
