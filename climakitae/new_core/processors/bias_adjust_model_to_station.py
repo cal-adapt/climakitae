@@ -36,7 +36,7 @@ Examples
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["ASOSAWOS_69007093217", "ASOSAWOS_72384023155"],
 ...     historical_slice=(1980, 2014),
-...     window=1465,  # 1465-hour (61-day) window instead of default 2185 (91-day)
+...     window=1440,  # 1440-hour (+/- 30 day) window instead of default 2160
 ...     nquantiles=30  # 30 quantiles instead of default 20
 ... )
 >>> result = processor.execute(gridded_data, context)
@@ -160,7 +160,7 @@ class BiasAdjustModelToStation(DataProcessor):
     historical_slice : tuple[int, int], optional
         Start and end years for historical training period (default: (1980, 2014))
     window : int, optional
-        Window size in hours for grouping (default: 2185, representing +/- 45 days).
+        Window size in hours for grouping (default: 2160, +/- 45 days).
     nquantiles : int, optional
         Number of quantiles for QDM training (default: 20)
     group : str, optional
@@ -221,7 +221,7 @@ class BiasAdjustModelToStation(DataProcessor):
             - historical_slice : tuple[int, int], optional
                 Start and end years for historical training period (default: (1980, 2014))
             - window : int, optional
-                Window size in hours for grouping (default: 2185)
+                Window size in hours for grouping (default: 2160)
             - nquantiles : int, optional
                 Number of quantiles for QDM (default: 20)
             - group : str, optional
@@ -238,49 +238,13 @@ class BiasAdjustModelToStation(DataProcessor):
         # Extract configuration parameters with defaults
         self.stations = value.get("stations", [])
         self.historical_slice = value.get("historical_slice", (1980, 2014))
-        self.window = value.get("window", 2185)
+        self.window = value.get("window", 2160)
         self.nquantiles = value.get("nquantiles", 20)
         self.group = value.get("group", "time.dayofyear")
         self.kind = value.get("kind", "+")
         self.name = "bias_adjust_model_to_station"
         self.catalog: Union[DataCatalog, object] = UNSET
         self.needs_catalog = True
-
-        # Validate grouping window >= 24 + 1 hours
-        if self.window < 25:
-            raise ValueError(
-                f"Invalid window={self.window} hours: for hourly data, `window` must be "
-                "at least 25 hours (+/- 12 time steps) so grouping windows span "
-                "at least one full day rather than a fraction of a day."
-            )
-        # Warn if the window is < 29 days (+/- 2 weeks) and provide recommendation
-        if self.window < 697:
-            logger.warning(
-                f"Window=%s hours is shorter than recommended and will "
-                "overfit to the observations' day-to-day variability (i.e., inject "
-                "artificial day-to-day noise to the adjusted simulation data). "
-                "We recommend a window of at least 697 hours (+/- 14 days + 1 hour "
-                "to ensure a symmetric window). Re-run with an updated window or "
-                "exercise caution when evaluating these results!",
-                self.window,
-            )
-
-        # Ensure dayofyear grouping window is symmetric
-        if self.group == "time.dayofyear":
-            days = (self.window - 1) // 24
-            if (self.window - 1) % 24 != 0 or days % 2 == 0:
-                raise ValueError(
-                    f"Invalid window={self.window} hours for hourly data grouped by dayofyear: "
-                    "(window - 1) must be divisible by 24 and yield an odd number of days "
-                    "so the window is symmetric in full days around each dayofyear + 1 hour "
-                    "to ensure a symmetric window. Use values like 1465 (61 days*24 + 1)."
-                )
-        else:
-            if self.window % 2 == 0:
-                raise ValueError(
-                    f"Invalid window={self.window} for group='{self.group}': "
-                    "window must be an odd number of time steps so the rolling window is symmetric."
-                )
 
     def _preprocess_hdp(self, ds: xr.Dataset, hdp_variable: str = "tas") -> xr.Dataset:
         """Preprocess HDP station data for bias adjustment.
@@ -548,7 +512,7 @@ class BiasAdjustModelToStation(DataProcessor):
         )
 
         # Create grouper for seasonal window
-        # Use 2185 hour window (+/- 45 days) to account for seasonality
+        # Use 2160 hour window (+/- 45 days) to account for seasonality
         grouper = Grouper(self.group, window=self.window)
         logger.debug("Created grouper: group=%s, window=%s", self.group, self.window)
 
