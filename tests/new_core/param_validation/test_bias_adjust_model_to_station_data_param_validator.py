@@ -95,7 +95,7 @@ class TestValidateBiasAdjustStationDataParam:
 
         value = {
             "stations": ["ASOSAWOS_72483023225"],
-            "historical_slice": (1990, 2010),
+            "historical_slice": (1981, 2010),
             "window": 90,
             "nquantiles": 20,
             "group": "time.dayofyear",
@@ -386,26 +386,22 @@ class TestValidateHistoricalSlice:
     @pytest.mark.parametrize(
         "historical_slice",
         [
-            (1980, 2014),
-            (1990, 2010),
-            (1980, 2000),
-            (2000, 2014),
+            (1981, 2010),
+            (1950, 1979),
+            (1995, 2024),
             # No fixed HadISD-derived bound applies to HDP: coverage varies
             # per station and is validated at runtime against the actual data.
-            (1950, 1970),
-            (2015, 2022),
+            (2025, 2054),
         ],
         ids=[
-            "full_period",
-            "partial_period",
+            "default_wmo_normal_period",
             "early_period",
             "late_period",
-            "before_legacy_1980_bound",
-            "after_legacy_2014_bound",
+            "future_period",
         ],
     )
     def test_valid_historical_slices(self, historical_slice):
-        """Test validation with valid historical periods."""
+        """Test validation with valid (exactly 30-year) historical periods."""
         result = _validate_historical_slice(historical_slice)
         assert result is True
 
@@ -419,6 +415,14 @@ class TestValidateHistoricalSlice:
             ((1980, "2014"), "must be integers"),
             ((2000, 2000), "must be less than"),
             ((2014, 1980), "must be less than"),
+            # Wrong-width spans: structurally fine, but not the 30-year
+            # window the QA sheet's precomputed checks assume.
+            ((1980, 2014), "must span exactly 30 years"),
+            ((1990, 2010), "must span exactly 30 years"),
+            ((1980, 2000), "must span exactly 30 years"),
+            ((2000, 2014), "must span exactly 30 years"),
+            ((1950, 1970), "must span exactly 30 years"),
+            ((2015, 2022), "must span exactly 30 years"),
         ],
         ids=[
             "list_not_tuple",
@@ -428,6 +432,12 @@ class TestValidateHistoricalSlice:
             "end_string",
             "equal_years",
             "reversed_years",
+            "too_wide_35_years",
+            "too_narrow_21_years",
+            "too_narrow_21_years_early",
+            "too_narrow_15_years",
+            "too_narrow_21_years_pre_1980",
+            "too_narrow_8_years",
         ],
     )
     def test_invalid_historical_slices(self, historical_slice, error_match):
@@ -900,13 +910,13 @@ class TestValidateStationQaHook:
         query["processes"] = {
             "bias_adjust_model_to_station": {
                 "stations": ["ASOSAWOS_72483023225"],
-                # center year = (2025 + 2035) // 2 = 2030, flagged above
-                "historical_slice": (2025, 2035),
+                # 30-year span; center year = (2016 + 2045) // 2 = 2030, flagged above
+                "historical_slice": (2016, 2045),
             },
         }
         value = {
             "stations": ["ASOSAWOS_72483023225"],
-            "historical_slice": (2025, 2035),
+            "historical_slice": (2016, 2045),
         }
 
         with pytest.warns(UserWarning, match="Too much missing data"):

@@ -43,7 +43,7 @@ from climakitae.util.utils import read_csv_file
 logger = logging.getLogger(__name__)
 
 # Matches BiasAdjustModelToStation's own default historical_slice.
-_DEFAULT_HISTORICAL_SLICE = (1980, 2014)
+_DEFAULT_HISTORICAL_SLICE = (1981, 2010)
 
 # The sole blocking check. Every other row in the sheet is informational --
 # a "reason" when this one fails, a plain warning when it doesn't.
@@ -247,7 +247,7 @@ def validate_station_request_qa(query: dict[str, Any]) -> bool:
 
     No-op (True) unless `bias_adjust_model_to_station` is present with
     resolvable stations/variables. The center year is always the midpoint
-    of `historical_slice` (default `(1980, 2014)`) -- independent of
+    of `historical_slice` (default `(1981, 2010)`) -- independent of
     `time_slice`/`warming_level`, which only govern the output window.
 
     Returns False if any station/variable fails `total-time-window` at

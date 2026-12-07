@@ -21,21 +21,21 @@ Examples
 >>> # Create processor for single station
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["ASOSAWOS_69007093217"],
-...     historical_slice=(1980, 2014)
+...     historical_slice=(1981, 2010)
 ... )
 >>> result = processor.execute(gridded_data, context)
 
 >>> # Legacy airport codes are also accepted for ASOSAWOS stations
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["KSAC"],
-...     historical_slice=(1980, 2014)
+...     historical_slice=(1981, 2010)
 ... )
 >>> result = processor.execute(gridded_data, context)
 
 >>> # Multiple stations with custom bias adjustment parameters
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["ASOSAWOS_69007093217", "ASOSAWOS_72384023155"],
-...     historical_slice=(1980, 2014),
+...     historical_slice=(1981, 2010),
 ...     window=60,  # 60-day window instead of default 90
 ...     nquantiles=30  # 30 quantiles instead of default 20
 ... )
@@ -158,7 +158,8 @@ class BiasAdjustModelToStation(DataProcessor):
         "Sacramento (KSAC)") are also accepted and translated to their HDP
         ASOSAWOS `station_id` equivalent.
     historical_slice : tuple[int, int], optional
-        Start and end years for historical training period (default: (1980, 2014))
+        Start and end years for historical training period. Must span
+        exactly 30 years, inclusive (default: (1981, 2010)).
     window : int, optional
         Window size in days for seasonal grouping (default: 90, representing +/- 45 days)
     nquantiles : int, optional
@@ -174,7 +175,7 @@ class BiasAdjustModelToStation(DataProcessor):
     stations : list[str]
         Station names to process
     historical_slice : tuple[int, int]
-        Historical training period (default: 1980-2014)
+        Historical training period, always a 30-year span (default: 1981-2010)
     window : int
         Seasonal grouping window in days
     nquantiles : int
@@ -219,7 +220,8 @@ class BiasAdjustModelToStation(DataProcessor):
             - stations : list[str]
                 List of station names to process
             - historical_slice : tuple[int, int], optional
-                Start and end years for historical training period (default: (1980, 2014))
+                Start and end years for historical training period. Must
+                span exactly 30 years, inclusive (default: (1981, 2010)).
             - window : int, optional
                 Window size in days for seasonal grouping (default: 90)
             - nquantiles : int, optional
@@ -237,7 +239,7 @@ class BiasAdjustModelToStation(DataProcessor):
 
         # Extract configuration parameters with defaults
         self.stations = value.get("stations", [])
-        self.historical_slice = value.get("historical_slice", (1980, 2014))
+        self.historical_slice = value.get("historical_slice", (1981, 2010))
         self.window = value.get("window", 90)
         self.nquantiles = value.get("nquantiles", 20)
         self.group = value.get("group", "time.dayofyear")

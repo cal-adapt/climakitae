@@ -37,7 +37,7 @@ The processor takes a **dict**:
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `stations` | `list[str]` | `[]` | HDP `station_id` values to bias-adjust against (e.g. `"ASOSAWOS_69007093217"`). Required for non-trivial use. |
-| `historical_slice` | `tuple[int, int]` | `(1980, 2014)` | Years used as the training period. Must overlap each station's actual observational coverage, which varies per HDP station. Its midpoint year is checked against the station QA sheet (see Requirements). |
+| `historical_slice` | `tuple[int, int]` | `(1981, 2010)` | Years used as the training period. Must span exactly 30 years (inclusive), matching the QA sheet's precomputed 30-year windows — any other width is rejected before any data is fetched. Must also overlap each station's actual observational coverage, which varies per HDP station. Its midpoint year is checked against the station QA sheet (see Requirements). |
 | `window` | `int` | `90` | Window size (days) for seasonal grouping in QDM. |
 | `nquantiles` | `int` | `20` | Number of quantiles for the QDM mapping. |
 | `group` | `str` | `"time.dayofyear"` | Temporal grouping passed to `xclim` QDM. |
@@ -47,15 +47,16 @@ The processor takes a **dict**:
 
 - **Activity ID**: WRF (dynamical downscaling). LOCA2 already includes statistical bias adjustment at the watershed level and is not the intended input.
 - **Variable**: Designed for hourly `t2` (temperature, matched to HDP's `tas`) or `dew_point` (dewpoint, matched to HDP's `tdps`, or `tdps_derived` where `tdps` isn't available). Not every HDP network provides every variable — requesting a station from a network known not to provide the needed variable is rejected up front.
-- **Time coverage**: Input must overlap the requested historical training period (default 1980–2014). HDP station coverage varies widely by station, from a few years to multiple decades.
+- **Time coverage**: Input must overlap the requested historical training period (default 1981–2010). HDP station coverage varies widely by station, from a few years to multiple decades.
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
-- **Training-window QA check**: the midpoint year of `historical_slice` (e.g. `(1985, 2015)` → 2000) is checked against a QA sheet for each requested station/variable (`climakitae/data/weather_station_qa.csv`, keyed by station `source-id`. `total-time-window` is the sole row that blocks the query. If it's flagged for the requested center year, the query is rejected with a message like:
+- **`historical_slice` must span exactly 30 years (inclusive)**: e.g. `(1981, 2010)`, `(1986, 2015)`. Any other width is rejected before any data is fetched — this matches the QA sheet's precomputed 30-year windows (see below), so a differently-sized slice's center year wouldn't actually correspond to what the sheet is checking.
+- **Training-window QA check**: the midpoint year of `historical_slice` (e.g. `(1986, 2015)` → 2000) is checked against a QA sheet for each requested station/variable (`climakitae/data/weather_station_qa.csv`, keyed by station `source-id`. `total-time-window` is the sole row that blocks the query. If it's flagged for the requested center year, the query is rejected with a message like:
 
     ```
-    Error: Too much missing data for station 'KSAN', variable 'tas', from 1985-2015.
+    Error: Too much missing data for station 'KSAN', variable 'tas', from 1986-2015.
     Related issues: Too many missing station values for February, May, July, August, September, November, December.
-    Closest usable time ranges: 1984-2014 or 1986-2016
+    Closest usable time ranges: 1985-2014 or 1987-2016
     ```
 
     naming any other flagged rows (`window_missing_nans`, the per-month/diurnal checks) as the likely reason — rows whose name ends in `_nans` are grouped under one "too many missing station values" phrase, since missing data is their common cause; any other kind of check (a future test type) is named on its own — and suggesting the nearest `historical_slice` range(s) of the same width, re-centered on the nearest year(s) where `total-time-window` itself is clear. If `total-time-window` passes but other rows are flagged, the query still proceeds with a warning naming those rows and their own nearest clear year(s). The resulting localized dataset may be biased but the query itself is not blocked.

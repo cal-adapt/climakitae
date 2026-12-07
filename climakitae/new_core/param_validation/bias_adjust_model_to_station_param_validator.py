@@ -124,7 +124,7 @@ def validate_bias_adjustment_station_data_param(
     value : Any
         Dictionary containing station bias adjustment parameters. Expected keys:
         - stations: list[str] - Station names or codes (REQUIRED)
-        - historical_slice: tuple[int, int], optional - Historical training period (default: (1980, 2014))
+        - historical_slice: tuple[int, int], optional - Historical training period, must span exactly 30 years (default: (1981, 2010))
         - window: int, optional - Seasonal grouping window (default: 90)
         - nquantiles: int, optional - Number of quantiles (default: 20)
         - group: str, optional - Temporal grouping (default: "time.dayofyear")
@@ -362,7 +362,7 @@ def _validate_historical_slice(historical_slice: Any) -> bool:
         msg = (
             f"'historical_slice' must be a tuple of (start_year, end_year), "
             f"got {type(historical_slice).__name__}. "
-            f"Example: (1980, 2014)"
+            f"Example: (1981, 2010)"
         )
         logger.warning(msg)
         return False
@@ -393,6 +393,21 @@ def _validate_historical_slice(historical_slice: Any) -> bool:
         msg = (
             f"Start year ({start_year}) must be less than end year ({end_year}). "
             f"Please provide a valid time range."
+        )
+        logger.warning(msg)
+        return False
+
+    # Check exact 30-year span (inclusive of both endpoints). The station
+    # QA sheet's data-quality checks are precomputed over 30-year windows
+    # keyed by their center year, so a differently-sized historical_slice
+    # would have its center year checked against a QA result that doesn't
+    # actually describe the requested window.
+    span = end_year - start_year + 1
+    if span != 30:
+        msg = (
+            f"'historical_slice' must span exactly 30 years (inclusive), "
+            f"got {span} years for ({start_year}, {end_year}). "
+            f"Example: (1981, 2010)."
         )
         logger.warning(msg)
         return False
