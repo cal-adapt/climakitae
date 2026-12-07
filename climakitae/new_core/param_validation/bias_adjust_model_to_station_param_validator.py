@@ -433,8 +433,8 @@ def _validate_window(window: Any) -> bool:
 
     if window > 8760:
         msg = (
-            f"'window' ({window} hours) exceeds one year. "
-            "Typical values are 720-2160 hours (30-60 days) "
+            f"'window' ({window} hours) exceeds one year (8760 hours). "
+            "Typical values are 720-2160 hours (30-90 days) "
             "for seasonal grouping."
         )
         logger.warning(msg)
