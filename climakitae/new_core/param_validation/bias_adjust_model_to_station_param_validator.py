@@ -487,7 +487,7 @@ def _validate_group(group: Any) -> bool:
         logger.warning(msg)
         return False
 
-    valid_groups = ["time.dayofyear", "time.month", "time.season", "time"]
+    valid_groups = ["time.dayofyear", "time.month", "time.season"]
     if group not in valid_groups:
         msg = (
             f"'group' must be one of {valid_groups}, got '{group}'. "
