@@ -419,9 +419,8 @@ def _validate_window(window: Any) -> bool:
         logger.warning(msg)
         return False
 
-    # Print a warning if the window is < 28 days (+/- 2 weeks) + recommendation
     if window < 672:
-        logger.warning(
+        msg = (
             f"'window'=%s hours is shorter than recommended and will "
             "overfit to the observations' day-to-day variability (i.e., inject "
             "artificial day-to-day noise to the adjusted simulation data). "
@@ -430,6 +429,17 @@ def _validate_window(window: Any) -> bool:
             "these results!",
             window,
         )
+        logger.warning(msg)
+        return True
+
+    if window > 8760:
+        msg = (
+            f"'window' ({window} hours) exceeds one year. "
+            "Typical values are 720-2160 hours (30-60 days) "
+            "for seasonal grouping."
+        )
+        logger.warning(msg)
+        return False
 
     logger.debug("Window validation passed: %d hours", window)
     return True
