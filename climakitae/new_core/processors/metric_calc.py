@@ -1550,7 +1550,7 @@ class MetricCalc(DataProcessor):
             },
             input_core_dims=[[time_dim]],
             output_core_dims=[["one_in_x"], []],
-            output_sizes={"one_in_x": output_length},
+            dask_gufunc_kwargs={"output_sizes": {"one_in_x": output_length}},
             output_dtypes=("float", "float"),
             vectorize=True,
         )
@@ -1571,7 +1571,7 @@ class MetricCalc(DataProcessor):
                 },
                 input_core_dims=[[time_dim]],
                 output_core_dims=[["one_in_x"], ["one_in_x"]],
-                output_sizes={"one_in_x": output_length},
+                dask_gufunc_kwargs={"output_sizes": {"one_in_x": output_length}},
                 output_dtypes=("float", "float"),
                 vectorize=True,
             )
@@ -1678,7 +1678,7 @@ class MetricCalc(DataProcessor):
                 },
                 input_core_dims=[[time_dim]],
                 output_core_dims=[["one_in_x"], []],
-                output_sizes={"one_in_x": output_length},
+                dask_gufunc_kwargs={"output_sizes": {"one_in_x": output_length}},
                 output_dtypes=("float", "float"),
                 vectorize=True,
             )
@@ -1702,7 +1702,7 @@ class MetricCalc(DataProcessor):
                     },
                     input_core_dims=[[time_dim]],
                     output_core_dims=[["one_in_x"], ["one_in_x"]],
-                    output_sizes={"one_in_x": output_length},
+                    dask_gufunc_kwargs={"output_sizes": {"one_in_x": output_length}},
                     output_dtypes=("float", "float"),
                     vectorize=True,
                 )
