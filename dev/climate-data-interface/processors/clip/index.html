@@ -528,6 +528,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../howto/multi-variable-queries/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query Multiple Variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../howto/clip/" class="md-nav__link">
         
   
@@ -1143,6 +1171,17 @@
   
     <nav class="md-nav" aria-label="Spatial Processing Details">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#multi-variable-point-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Multi-variable Point Selection
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#coordinate-system-handling" class="md-nav__link">
@@ -2830,6 +2869,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#multi-variable-point-selection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Multi-variable Point Selection
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#coordinate-system-handling" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3182,6 +3232,11 @@ consultation purposes; they are not legal or ownership boundaries.</p>
 </code></pre></div></p>
 <h3 id="mode-3-single-point-closest-valid-gridcell">Mode 3: Single Point (Closest Valid Gridcell)</h3>
 <p>Extract data for a single geographic point. The processor first selects the geographically closest gridcell; if that cell is all-NaN (common in WRF data near coastlines/mountains/masked regions) it falls back to a <strong>3×3 index-space neighborhood</strong> around the nearest cell and returns the <strong>mean of the valid (non-NaN) cells in that neighborhood</strong>.</p>
+<p>For multi-variable queries, point selection instead uses one common geographic
+cell for every requested field. Selection is independent of field values and
+request order: a missing measurement does not move the cell or trigger
+neighbor averaging. An applicable explicit spatial mask is still honored.
+Single-variable queries keep the behavior described above.</p>
 <p><strong>Algorithm (<code>_clip_data_to_point</code>, line 665):</strong></p>
 <ol>
 <li>Call <code>get_closest_gridcell(dataset, lat, lon)</code> and check if it has valid data on a sample slice.</li>
@@ -3228,6 +3283,11 @@ consultation purposes; they are not legal or ownership boundaries.</p>
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="c1"># Returns: Dataset with closest_cell dimension = 3 (SF, LA, San Diego)</span>
 </code></pre></div></p>
 <h2 id="spatial-processing-details">Spatial Processing Details</h2>
+<h3 id="multi-variable-point-selection">Multi-variable Point Selection</h3>
+<p>Multi-variable single- and multi-point queries share the same common-cell
+policy. All requested variables use the selected cell, and existing NaN
+measurements remain NaN. The processor does not compute measurement arrays to
+choose among cells.</p>
 <h3 id="coordinate-system-handling">Coordinate System Handling</h3>
 <ul>
 <li><strong>Data CRS detection</strong> (<code>_clip_data_with_geom</code>, line 595): if <code>data.rio.crs</code> is unset, the processor detects WRF data by the presence of a <code>Lambert_Conformal</code> coordinate and writes the CRS from <code>spatial_ref</code> or CF-convention attributes; otherwise it assumes EPSG:4326 (LOCA2 lat/lon).</li>

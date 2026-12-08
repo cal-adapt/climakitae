@@ -528,6 +528,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../howto/multi-variable-queries/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query Multiple Variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../howto/clip/" class="md-nav__link">
         
   
@@ -1239,6 +1267,17 @@
     <span class="md-ellipsis">
       
         Basic mean + percentiles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#independent-multi-variable-percentiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Independent multi-variable percentiles
       
     </span>
   </a>
@@ -2514,6 +2553,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#independent-multi-variable-percentiles" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Independent multi-variable percentiles
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#threshold-exceedance-annual-count-of-days-above-35-c-3-day-events" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2589,7 +2639,7 @@
 
 <h1 id="processor-metriccalc">Processor: MetricCalc</h1>
 <p><strong>Registry key:</strong> <code>metric_calc</code> &nbsp;|&nbsp; <strong>Priority:</strong> 7500 &nbsp;|&nbsp; <strong>Category:</strong> Analysis &amp; Derived Variables</p>
-<p>Reduce a dataset along one or more dimensions using a basic statistic (<code>min</code> / <code>max</code> / <code>mean</code> / <code>median</code> / <code>sum</code>), optionally compute percentiles alongside it, count threshold exceedances, or fit extreme-value distributions to estimate return periods.</p>
+<p>Reduce a dataset along one or more dimensions using a basic statistic (<code>min</code> / <code>max</code> / <code>mean</code> / <code>median</code> / <code>sum</code>), optionally compute percentiles alongside it, count threshold exceedances, or fit extreme-value distributions to estimate return periods. Basic metrics and percentiles can be configured independently for each variable in a multi-variable query. Threshold and return-period modes are limited to single-variable queries.</p>
 <h2 id="three-calculation-modes">Three calculation modes</h2>
 <p><code>__init__</code> reads the value dict and chooses a mode at execute time based on which sub-config is present:</p>
 <table>
@@ -2604,17 +2654,17 @@
 <tr>
 <td><strong>Basic / percentiles</strong></td>
 <td>neither <code>thresholds</code> nor <code>one_in_x</code></td>
-<td>reduced Dataset/DataArray; if both metric and percentiles are requested for a Dataset, variables are renamed <code>&lt;var&gt;_p&lt;N&gt;</code> and <code>&lt;var&gt;_&lt;metric&gt;</code></td>
+<td>reduced Dataset/DataArray; single-variable naming is unchanged. For multi-variable queries, each percentile result is <code>&lt;var&gt;_percentiles</code> on its own <code>&lt;var&gt;_percentile</code> dimension; reductions retain the existing per-metric naming.</td>
 </tr>
 <tr>
 <td><strong>Threshold exceedance</strong></td>
 <td><code>thresholds={...}</code></td>
-<td>counts of qualifying timesteps per period</td>
+<td>counts of qualifying timesteps per period; single-variable queries only</td>
 </tr>
 <tr>
 <td><strong>1-in-X extreme value</strong></td>
 <td><code>one_in_x={...}</code></td>
-<td><code>return_values</code> and <code>p_values</code> (KS goodness-of-fit)</td>
+<td><code>return_values</code> and <code>p_values</code> (KS goodness-of-fit); single-variable queries only</td>
 </tr>
 </tbody>
 </table>
@@ -2665,6 +2715,26 @@
     H --&gt;|Dataset + both| I[Rename vars: var_pN and var_metric]
     H --&gt;|DataArray + both| J[concat along statistic dim]
     H --&gt;|Single| K([Return as-is])</code></pre>
+<p>For multi-variable queries, shared basic settings apply to each selected variable.
+Use <code>by_variable</code> to override settings for individual variables. When only
+<code>by_variable</code> is supplied, variables omitted from it pass through unchanged.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="o">.</span><span class="n">processes</span><span class="p">({</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="s2">"metric_calc"</span><span class="p">:</span> <span class="p">{</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>        <span class="s2">"percentiles_only"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>        <span class="s2">"by_variable"</span><span class="p">:</span> <span class="p">{</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>            <span class="s2">"tasmax"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"percentiles"</span><span class="p">:</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">95</span><span class="p">]},</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>            <span class="s2">"pr"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"percentiles"</span><span class="p">:</span> <span class="p">[</span><span class="mi">50</span><span class="p">,</span> <span class="mi">99</span><span class="p">]},</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>        <span class="p">},</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="p">}</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">})</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="c1"># Output: tasmax_percentiles(tasmax_percentile, ...),</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="c1">#         pr_percentiles(pr_percentile, ...)</span>
+</code></pre></div>
+<p>Reductions keep the existing metric output names, and string or one-element
+selections keep single-variable formatting. <code>by_variable</code> may target only
+selected variables, and <code>metric_calc</code> is not available for HDP. See the
+<a href="https://github.com/cal-adapt/climakitae/blob/main/docs/design/multi-variable-queries.md">multi-variable design notes</a> for why percentiles get per-variable
+dimensions.</p>
 <h3 id="threshold-flow-_calculate_threshold_single">Threshold flow (<code>_calculate_threshold_single</code>)</h3>
 <pre class="mermaid"><code>flowchart TD
     Start([_calculate_threshold_single]) --&gt; Compare[Mask timesteps above or below threshold_value]
@@ -2714,6 +2784,8 @@
 </table>
 <p>Cannot be combined with <code>metric</code>, <code>percentiles</code>, or <code>one_in_x</code>.</p>
 <h3 id="1-in-x-flow-_calculate_one_in_x_single">1-in-X flow (<code>_calculate_one_in_x_single</code>)</h3>
+<p>Although the internal calculation supports iterating over Dataset variables,
+query validation rejects this mode for multi-variable queries.</p>
 <pre class="mermaid"><code>flowchart TD
     Start([_calculate_one_in_x_single]) --&gt; MultiVar{Dataset with\nmultiple variables?}
     MultiVar --&gt;|Yes| Loop[Recurse once per variable;\nrename results with var prefix;\nxr.merge all]
@@ -2856,7 +2928,7 @@
 <td><code>percentiles</code></td>
 <td>list[float]</td>
 <td><code>UNSET</code></td>
-<td>Percentile values 0–100; output stored on coord <code>percentile</code>.</td>
+<td>Percentile values 0–100; single-variable output uses <code>percentile</code>, while multi-variable output uses a distinct <code>&lt;var&gt;_percentile</code> dimension per variable.</td>
 </tr>
 <tr>
 <td><code>percentiles_only</code></td>
@@ -2868,7 +2940,7 @@
 <td><code>dim</code> (or <code>dims</code>)</td>
 <td>str / list[str]</td>
 <td><code>"time"</code></td>
-<td>Dimensions to reduce over. Missing dims are filtered with a warning.</td>
+<td>Dimensions to reduce over. Missing dimensions are filtered with a warning for single-variable data and rejected per target for multi-variable calculations.</td>
 </tr>
 <tr>
 <td><code>keepdims</code></td>
@@ -2882,48 +2954,73 @@
 <td><code>True</code></td>
 <td>Pass to underlying xarray reductions.</td>
 </tr>
+<tr>
+<td><code>by_variable</code></td>
+<td>dict[str, dict]</td>
+<td><code>UNSET</code></td>
+<td>Per-variable basic metric settings. Supports <code>metric</code>, <code>percentiles</code>, <code>percentiles_only</code>, <code>dim</code> / <code>dims</code>, and <code>skipna</code>.</td>
+</tr>
 </tbody>
 </table>
+<p><code>thresholds</code> and <code>one_in_x</code> are rejected for multi-variable queries, including
+when supplied inside a <code>by_variable</code> entry.</p>
 <h2 id="examples">Examples</h2>
 <h3 id="basic-mean-percentiles">Basic mean + percentiles</h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="n">data</span> <span class="o">=</span> <span class="p">(</span><span class="n">ClimateData</span><span class="p">()</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>    <span class="o">.</span><span class="n">catalog</span><span class="p">(</span><span class="s2">"cadcat"</span><span class="p">)</span><span class="o">.</span><span class="n">activity_id</span><span class="p">(</span><span class="s2">"WRF"</span><span class="p">)</span><span class="o">.</span><span class="n">institution_id</span><span class="p">(</span><span class="s2">"UCLA"</span><span class="p">)</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    <span class="o">.</span><span class="n">variable_id</span><span class="p">(</span><span class="s2">"t2max"</span><span class="p">)</span><span class="o">.</span><span class="n">table_id</span><span class="p">(</span><span class="s2">"day"</span><span class="p">)</span><span class="o">.</span><span class="n">grid_label</span><span class="p">(</span><span class="s2">"d03"</span><span class="p">)</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">.</span><span class="n">processes</span><span class="p">({</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>        <span class="s2">"time_slice"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"2015-01-01"</span><span class="p">,</span> <span class="s2">"2015-12-31"</span><span class="p">),</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>        <span class="s2">"metric_calc"</span><span class="p">:</span> <span class="p">{</span>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>            <span class="s2">"metric"</span><span class="p">:</span> <span class="s2">"mean"</span><span class="p">,</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>            <span class="s2">"percentiles"</span><span class="p">:</span> <span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mi">90</span><span class="p">],</span>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>            <span class="s2">"dim"</span><span class="p">:</span> <span class="s2">"time"</span><span class="p">,</span>
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>        <span class="p">},</span>
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="p">})</span>
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="o">.</span><span class="n">get</span><span class="p">())</span>
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="c1"># Dataset variables: t2max_p10, t2max_p50, t2max_p90, t2max_mean</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">data</span> <span class="o">=</span> <span class="p">(</span><span class="n">ClimateData</span><span class="p">()</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="o">.</span><span class="n">catalog</span><span class="p">(</span><span class="s2">"cadcat"</span><span class="p">)</span><span class="o">.</span><span class="n">activity_id</span><span class="p">(</span><span class="s2">"WRF"</span><span class="p">)</span><span class="o">.</span><span class="n">institution_id</span><span class="p">(</span><span class="s2">"UCLA"</span><span class="p">)</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>    <span class="o">.</span><span class="n">variable_id</span><span class="p">(</span><span class="s2">"t2max"</span><span class="p">)</span><span class="o">.</span><span class="n">table_id</span><span class="p">(</span><span class="s2">"day"</span><span class="p">)</span><span class="o">.</span><span class="n">grid_label</span><span class="p">(</span><span class="s2">"d03"</span><span class="p">)</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    <span class="o">.</span><span class="n">processes</span><span class="p">({</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>        <span class="s2">"time_slice"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"2015-01-01"</span><span class="p">,</span> <span class="s2">"2015-12-31"</span><span class="p">),</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>        <span class="s2">"metric_calc"</span><span class="p">:</span> <span class="p">{</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>            <span class="s2">"metric"</span><span class="p">:</span> <span class="s2">"mean"</span><span class="p">,</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>            <span class="s2">"percentiles"</span><span class="p">:</span> <span class="p">[</span><span class="mi">10</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mi">90</span><span class="p">],</span>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>            <span class="s2">"dim"</span><span class="p">:</span> <span class="s2">"time"</span><span class="p">,</span>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>        <span class="p">},</span>
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>    <span class="p">})</span>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>    <span class="o">.</span><span class="n">get</span><span class="p">())</span>
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="c1"># Dataset variables: t2max_p10, t2max_p50, t2max_p90, t2max_mean</span>
+</code></pre></div>
+<h3 id="independent-multi-variable-percentiles">Independent multi-variable percentiles</h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">data</span> <span class="o">=</span> <span class="p">(</span><span class="n">ClimateData</span><span class="p">()</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="o">.</span><span class="n">catalog</span><span class="p">(</span><span class="s2">"cadcat"</span><span class="p">)</span><span class="o">.</span><span class="n">activity_id</span><span class="p">(</span><span class="s2">"LOCA2"</span><span class="p">)</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>    <span class="o">.</span><span class="n">variable_id</span><span class="p">([</span><span class="s2">"tasmax"</span><span class="p">,</span> <span class="s2">"pr"</span><span class="p">])</span><span class="o">.</span><span class="n">table_id</span><span class="p">(</span><span class="s2">"day"</span><span class="p">)</span><span class="o">.</span><span class="n">grid_label</span><span class="p">(</span><span class="s2">"d03"</span><span class="p">)</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>    <span class="o">.</span><span class="n">processes</span><span class="p">({</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>        <span class="s2">"metric_calc"</span><span class="p">:</span> <span class="p">{</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>            <span class="s2">"percentiles_only"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>            <span class="s2">"by_variable"</span><span class="p">:</span> <span class="p">{</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>                <span class="s2">"tasmax"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"percentiles"</span><span class="p">:</span> <span class="p">[</span><span class="mi">5</span><span class="p">,</span> <span class="mi">95</span><span class="p">]},</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>                <span class="s2">"pr"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"percentiles"</span><span class="p">:</span> <span class="p">[</span><span class="mi">50</span><span class="p">,</span> <span class="mi">99</span><span class="p">]},</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>            <span class="p">},</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>        <span class="p">}</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>    <span class="p">})</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>    <span class="o">.</span><span class="n">get</span><span class="p">())</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="c1"># Dataset variables: tasmax_percentiles, pr_percentiles</span>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="c1"># Dimensions include tasmax_percentile=[5, 95] and pr_percentile=[50, 99]</span>
 </code></pre></div>
 <h3 id="threshold-exceedance-annual-count-of-days-above-35-c-3-day-events">Threshold exceedance (annual count of days above 35 °C, 3-day events)</h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="o">.</span><span class="n">processes</span><span class="p">({</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>    <span class="s2">"metric_calc"</span><span class="p">:</span> <span class="p">{</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>        <span class="s2">"thresholds"</span><span class="p">:</span> <span class="p">{</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>            <span class="s2">"threshold_value"</span><span class="p">:</span> <span class="mf">35.0</span><span class="p">,</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>            <span class="s2">"threshold_direction"</span><span class="p">:</span> <span class="s2">"above"</span><span class="p">,</span>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>            <span class="s2">"period"</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"year"</span><span class="p">),</span>
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>            <span class="s2">"duration"</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span>
-<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>        <span class="p">}</span>
-<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>    <span class="p">}</span>
-<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="p">})</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="o">.</span><span class="n">processes</span><span class="p">({</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>    <span class="s2">"metric_calc"</span><span class="p">:</span> <span class="p">{</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>        <span class="s2">"thresholds"</span><span class="p">:</span> <span class="p">{</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>            <span class="s2">"threshold_value"</span><span class="p">:</span> <span class="mf">35.0</span><span class="p">,</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>            <span class="s2">"threshold_direction"</span><span class="p">:</span> <span class="s2">"above"</span><span class="p">,</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>            <span class="s2">"period"</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"year"</span><span class="p">),</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>            <span class="s2">"duration"</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>        <span class="p">}</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>    <span class="p">}</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="p">})</span>
 </code></pre></div>
 <h3 id="1-in-x-return-periods">1-in-X return periods</h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="o">.</span><span class="n">processes</span><span class="p">({</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>    <span class="s2">"metric_calc"</span><span class="p">:</span> <span class="p">{</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>        <span class="s2">"one_in_x"</span><span class="p">:</span> <span class="p">{</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>            <span class="s2">"return_periods"</span><span class="p">:</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mi">100</span><span class="p">],</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>            <span class="s2">"distribution"</span><span class="p">:</span> <span class="s2">"gev"</span><span class="p">,</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>            <span class="s2">"extremes_type"</span><span class="p">:</span> <span class="s2">"max"</span><span class="p">,</span>
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>            <span class="s2">"event_duration"</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"year"</span><span class="p">),</span>
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>            <span class="s2">"block_size"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
-<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>        <span class="p">}</span>
-<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="p">}</span>
-<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="p">})</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="o">.</span><span class="n">processes</span><span class="p">({</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>    <span class="s2">"metric_calc"</span><span class="p">:</span> <span class="p">{</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>        <span class="s2">"one_in_x"</span><span class="p">:</span> <span class="p">{</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>            <span class="s2">"return_periods"</span><span class="p">:</span> <span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">10</span><span class="p">,</span> <span class="mi">20</span><span class="p">,</span> <span class="mi">50</span><span class="p">,</span> <span class="mi">100</span><span class="p">],</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>            <span class="s2">"distribution"</span><span class="p">:</span> <span class="s2">"gev"</span><span class="p">,</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>            <span class="s2">"extremes_type"</span><span class="p">:</span> <span class="s2">"max"</span><span class="p">,</span>
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>            <span class="s2">"event_duration"</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"year"</span><span class="p">),</span>
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>            <span class="s2">"block_size"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>        <span class="p">}</span>
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>    <span class="p">}</span>
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="p">})</span>
 </code></pre></div>
 <h2 id="code-references">Code References</h2>
 <table>

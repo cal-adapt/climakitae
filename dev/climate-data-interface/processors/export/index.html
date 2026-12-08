@@ -528,6 +528,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../howto/multi-variable-queries/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query Multiple Variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../howto/clip/" class="md-nav__link">
         
   
@@ -2523,7 +2551,7 @@
 
 <h1 id="processor-export">Processor: Export</h1>
 <p><strong>Registry key:</strong> <code>export</code> &nbsp;|&nbsp; <strong>Priority:</strong> 9999 &nbsp;|&nbsp; <strong>Category:</strong> I/O &amp; Archival</p>
-<p>Write climate data to disk in NetCDF, Zarr, or CSV. Handles gridded datasets, multi-point clip results (<code>closest_cell</code> dimension), and collections (lists/tuples/dicts of single-point datasets) with optional location-based filenames and S3 storage for Zarr.</p>
+<p>Write climate data to disk in NetCDF, Zarr, or CSV. Handles gridded datasets, multi-point clip results (<code>closest_cell</code> dimension), and collections (lists/tuples/dicts of single-point datasets) with optional location-based filenames and S3 storage for Zarr. CSV exports for multi-variable queries use long format so each variable retains its own dimensions rather than expanding across unrelated dimensions.</p>
 <h2 id="algorithm">Algorithm</h2>
 <p><code>Export</code> runs at priority 9999 (last). It dispatches by <code>export_method</code> first, then by data structure.</p>
 <pre class="mermaid"><code>flowchart TD
@@ -2554,11 +2582,13 @@
     WriteOne --&gt; FormatMatch{match req_format}
     FormatMatch --&gt;|zarr| Zarr["_export_to_zarr&lt;br/&gt;(local or s3)"]
     FormatMatch --&gt;|netcdf| NCDF["_export_to_netcdf"]
-    FormatMatch --&gt;|csv| CSV["_export_to_csv (gzip)"]
+    FormatMatch --&gt;|csv, single variable| CSV["_export_to_csv (gzip)"]
+    FormatMatch --&gt;|csv, multiple variables| LongCSV["Long-format CSV + metadata sidecar"]
 
     Zarr --&gt; Done
     NCDF --&gt; Done
     CSV --&gt; Done
+    LongCSV --&gt; Done
     HandleDict --&gt; Done
     HandleSel --&gt; Done
     Done([Return original data unchanged — chainable])
@@ -2695,7 +2725,9 @@
 - Attributes also sanitized prior to write to keep parity with the NetCDF path.</p>
 <p><strong>CSV (<code>_export_to_csv</code>)</strong>
 - gzip-compressed (<code>.csv.gz</code>).
-- Practical only for small / point datasets.</p>
+- Practical only for small / point datasets.
+- A query selecting multiple variables writes long-format rows with <code>variable</code>, <code>value</code>, and <code>units</code> columns, plus applicable coordinate columns. Coordinates that do not apply to a variable are blank; rows are not expanded across unrelated variable dimensions.
+- Multi-variable CSV output also writes a <code>_metadata.txt</code> sidecar with dataset, coordinate, and variable attributes. Single-variable queries retain the existing CSV layout.</p>
 <h2 id="parameters">Parameters</h2>
 <table>
 <thead>
@@ -2959,7 +2991,11 @@
 <a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="k">else</span><span class="p">:</span>
 <a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>    <span class="n">data</span><span class="o">.</span><span class="n">to_zarr</span><span class="p">(</span><span class="sa">f</span><span class="s2">"./</span><span class="si">{</span><span class="n">filename</span><span class="si">}</span><span class="s2">.zarr"</span><span class="p">)</span>
 </code></pre></div>
-<p><strong>CSV</strong>: Flattens spatial dims; requires scalar or point data</p>
+<p><strong>CSV</strong>: Single-variable selections flatten spatial dims and suit scalar or
+point data. Multi-variable selections use the long format described in the CSV notes
+above; see the
+<a href="https://github.com/cal-adapt/climakitae/blob/main/docs/design/multi-variable-queries.md">multi-variable design notes</a>
+for the rationale.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="n">data</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span><span class="n">filename</span><span class="p">)</span>  <span class="c1"># Works for time series at single points</span>
 </code></pre></div>
 <h3 id="skip-existing">Skip Existing</h3>

@@ -528,6 +528,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../howto/multi-variable-queries/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Query Multiple Variables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../howto/clip/" class="md-nav__link">
         
   
@@ -2497,6 +2525,10 @@ is registered under the key <strong><code>"concat"</code></strong>. Always use <
 </div>
 <p>Merge multiple climate datasets returned from a single catalog query by concatenating them along a new dimension (default: <code>sim</code>). This is the standard way to assemble a multi-model ensemble or to combine <code>historical</code> + <code>ssp*</code> time series into a single contiguous record.</p>
 <p>The processor is invoked automatically when a query produces multiple datasets (e.g. multiple <code>source_id</code> values) and the user includes <code>"concat"</code> in <code>.processes({...})</code>. It dispatches to <code>_execute_gridded_concat</code> or <code>_execute_hdp_concat</code> based on the catalog type detected in the processing context.</p>
+<p>Multi-variable coverage is checked at retrieval, before this processor runs.
+A gridded member or HDP station is included only when it has every requested
+field, and fields are aligned to shared coordinates. <code>concat</code> does not relax
+these checks. See the <a href="https://github.com/cal-adapt/climakitae/blob/main/docs/design/multi-variable-queries.md">multi-variable design notes</a> for details.</p>
 <h2 id="algorithm">Algorithm</h2>
 <pre class="mermaid"><code>flowchart TD
     Start([Input: dict / list of Datasets]) --&gt; CheckType{Single&lt;br/&gt;Dataset?}
