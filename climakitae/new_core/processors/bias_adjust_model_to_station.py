@@ -1059,7 +1059,7 @@ class BiasAdjustModelToStation(DataProcessor):
             f"Station bias adjustment applied using Quantile Delta Mapping (QDM). "
             f"Stations: {station_list}. "
             f"Historical training period: {self.historical_slice[0]}-{self.historical_slice[1]}. "
-            f"QDM parameters: window={self.window} days, "
+            f"QDM parameters: window={self.window} hours, "
             f"nquantiles={self.nquantiles}, group='{self.group}', kind='{self.kind}'. "
             f"Observational data from HDP weather stations."
         )
