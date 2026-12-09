@@ -160,7 +160,7 @@ class BiasAdjustModelToStation(DataProcessor):
     historical_slice : tuple[int, int], optional
         Start and end years for historical training period (default: (1980, 2014))
     window : int, optional
-        Window size in hours for grouping (default: 2160, +/- 45 days). Used to pad
+        Window size in hours for grouping (default: 2160, +/- 1080 hours). Used to pad
         the group with data from adjacent groups.
     nquantiles : int, optional
         Number of quantiles for QDM training (default: 20)
