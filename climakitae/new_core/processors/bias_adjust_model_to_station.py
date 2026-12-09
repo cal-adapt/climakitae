@@ -161,7 +161,7 @@ class BiasAdjustModelToStation(DataProcessor):
         Start and end years for historical training period (default: (1980, 2014))
     window : int, optional
         Window size in hours for grouping (default: 2160, +/- 1080 hours). Used to pad
-        the group with data from adjacent groups.
+        the group with data from adjacent groups. Default setting in days is 90 +/- 45 days.
     nquantiles : int, optional
         Number of quantiles for QDM training (default: 20)
     group : str, optional
