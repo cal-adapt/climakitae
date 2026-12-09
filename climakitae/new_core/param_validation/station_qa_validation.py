@@ -17,6 +17,10 @@ itself passes, re-expressed as a same-width range centered on that year.
 
 A station/variable/year that the sheet doesn't cover at all is treated
 as "unknown", not "failing".
+
+Each column header is a *center year* of a 30-year window, and the centered year
+follows the same convention as `historical_slice` and `warming_level` to generate.
+i.e. `1996` describes the 1981-2010 window (`center` = start + 15 = end - 14).
 """
 
 from __future__ import annotations
@@ -172,9 +176,12 @@ def resolve_station_to_source_id(
 
 
 def _historical_slice_center_year(historical_slice: tuple[int, int]) -> int:
-    """Midpoint year of a `(start_year, end_year)` training window."""
+    """Midpoint year of a `(start_year, end_year)` training window.
+    For a 30-year span this always lands 15 years after `start_year` and
+    14 years before `end_year`.
+    """
     start, end = historical_slice
-    return (start + end) // 2
+    return (start + end) // 2 + 1
 
 
 def _recenter_historical_slice(

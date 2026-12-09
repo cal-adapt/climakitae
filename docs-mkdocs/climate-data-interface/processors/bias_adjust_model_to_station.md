@@ -51,7 +51,7 @@ The processor takes a **dict**:
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
 - **`historical_slice` must span exactly 30 years (inclusive)**: e.g. `(1981, 2010)`, `(1986, 2015)`. Any other width is rejected before any data is fetched — this matches the QA sheet's precomputed 30-year windows (see below), so a differently-sized slice's center year wouldn't actually correspond to what the sheet is checking.
-- **Training-window QA check**: the midpoint year of `historical_slice` (e.g. `(1986, 2015)` → 2000) is checked against a QA sheet for each requested station/variable (`climakitae/data/weather_station_qa.csv`, keyed by station `source-id`. `total-time-window` is the sole row that blocks the query. If it's flagged for the requested center year, the query is rejected with a message like:
+- **Training-window QA check**: the midpoint year of `historical_slice` (e.g. `(1986, 2015)` → 2000) is checked against a QA sheet for each requested station/variable (`climakitae/data/weather_station_qa.csv`, keyed by station `source-id`). Each column header is the center year of the 30-year window it describes (14 years before it, 15 after). `total-time-window` is the sole row that blocks the query. If it's flagged for the requested center year, the query is rejected with a message like:
 
     ```
     Error: Too much missing data for station 'KSAN', variable 'tas', from 1986-2015.
