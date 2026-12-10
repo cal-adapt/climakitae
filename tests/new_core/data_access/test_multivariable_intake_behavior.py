@@ -525,6 +525,61 @@ def test_data_catalog_excludes_members_missing_requested_variables(tmp_path, cap
     assert "shortened" in caplog.text and "'time': '3 -> 2'" in caplog.text
 
 
+@pytest.mark.parametrize("era5_only", [True, False])
+@pytest.mark.parametrize("complete_era5", [True, False])
+def test_data_catalog_reanalysis_without_member_id(
+    tmp_path, era5_only, complete_era5, caplog
+):
+    """Keep complete reanalysis records without mixing coverage across sources."""
+    from climakitae.new_core.data_access.data_access import DataCatalog
+
+    caplog.set_level("INFO")
+    catalog = _make_local_catalog(tmp_path)
+    era5_records = catalog.df[catalog.df.member_id == "r1i1p1f1"].copy()
+    era5_records["source_id"] = "ERA5"
+    era5_records["experiment_id"] = "reanalysis"
+    era5_records["member_id"] = np.nan
+    if not complete_era5:
+        era5_records = era5_records[era5_records.variable_id == "tasmax"]
+    records = pd.concat([catalog.df, era5_records], ignore_index=True)
+    data_catalog = dict.__new__(DataCatalog)
+    dict.__init__(data_catalog)
+    data_catalog[CATALOG_CADCAT] = intake.open_esm_datastore(
+        {"esmcat": catalog.esmcat.model_dump(), "df": records}, progressbar=False
+    )
+    original_records = data_catalog[CATALOG_CADCAT].df.copy(deep=True)
+    query = {
+        "variable_id": ["tasmax", "pr"],
+        "_multi_variable_query": True,
+        "_requested_variables": ["tasmax", "pr"],
+        "_catalog_variable_ids": ["tasmax", "pr"],
+        "_derived_variables": [],
+        "_source_variables": [],
+    }
+    if era5_only:
+        query.update(source_id="ERA5", experiment_id="reanalysis")
+
+    if era5_only and not complete_era5:
+        with pytest.raises(ValueError, match="No simulation/member"):
+            data_catalog.get_data(query, CATALOG_CADCAT)
+    else:
+        result = data_catalog.get_data(query, CATALOG_CADCAT)
+        assert len(result) == int(not era5_only) + int(complete_era5)
+        assert any("ERA5" in key for key in result) == complete_era5
+        for key, dataset in result.items():
+            assert list(dataset.data_vars) == ["tasmax", "pr"]
+            assert dataset.sizes["time"] == 2
+            assert isinstance(dataset["tasmax"].data, da.Array)
+            assert isinstance(dataset["pr"].data, da.Array)
+            np.testing.assert_array_equal(dataset["pr"].values.ravel(), [2.0, 3.0])
+            if "ERA5" not in key:
+                assert dataset.member_id.values.tolist() == ["r1i1p1f1"]
+
+    if not complete_era5:
+        assert "missing requested catalog variables ['pr']" in caplog.text
+    pd.testing.assert_frame_equal(data_catalog[CATALOG_CADCAT].df, original_records)
+
+
 def test_data_catalog_single_variable_query_keeps_aggregated_path(tmp_path):
     """Test single-variable retrieval keeps every member on the outer-joined time."""
     from climakitae.new_core.data_access.data_access import CATALOG_CADCAT, DataCatalog

@@ -96,7 +96,7 @@ class TestValidateBiasAdjustStationDataParam:
         value = {
             "stations": ["ASOSAWOS_72483023225"],
             "historical_slice": (1990, 2010),
-            "window": 90,
+            "window": 2160,
             "nquantiles": 20,
             "group": "time.dayofyear",
             "kind": "+",
@@ -143,7 +143,7 @@ class TestValidateBiasAdjustStationDataParam:
 
     def test_missing_required_stations_key(self, valid_query):
         """Test validation with missing 'stations' key."""
-        value = {"window": 90}
+        value = {"window": 2160}
         with pytest.warns(UserWarning, match="Missing required parameter"):
             result = validate_bias_adjustment_station_data_param(
                 value, query=valid_query
@@ -460,7 +460,7 @@ class TestValidateWindow:
 
     @pytest.mark.parametrize(
         "window",
-        [1, 30, 90, 180, 365],
+        [1, 720, 2160, 4320, 8760],
         ids=["minimum", "typical_30", "typical_90", "half_year", "maximum"],
     )
     def test_valid_windows(self, window):
@@ -475,7 +475,7 @@ class TestValidateWindow:
             ("90", "must be an integer"),
             (0, "must be positive"),
             (-30, "must be positive"),
-            (400, "exceeds one year"),
+            (9000, "exceeds one year"),
         ],
         ids=["float", "string", "zero", "negative", "too_large"],
     )

@@ -125,6 +125,17 @@ and known limitations.
 
 ## Process variables independently
 
+`by_variable` is specific to `metric_calc`. Use it only when variables need different metric settings.
+For `convert_units`, put the variable-to-unit mapping directly under the processor key.
+Do not add a `by_variable` wrapper.
+
+| Processor | Shared settings | Per-variable settings |
+|-----------|-----------------|-----------------------|
+| `convert_units` | `"convert_units": "degC"` | `"convert_units": {"tasmax": "degC", "tasmin": "degF"}` |
+| `metric_calc` | `"metric_calc": {"metric": "mean"}` | `"metric_calc": {"by_variable": {"tasmax": {"metric": "max"}, "tasmin": {"metric": "min"}}}` |
+
+Other processors use their documented option formats. `by_variable` is not a general option for multi-variable queries.
+
 ### Units
 
 A shared target unit is applied to every selected field with identifiable

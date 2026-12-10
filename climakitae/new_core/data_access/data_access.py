@@ -913,10 +913,11 @@ class DataCatalog(dict):
     ) -> Dict[str, xr.Dataset]:
         """Open aggregated datasets for members that have every requested variable.
 
-        ``require_all_on`` is the catalog's ``groupby_attrs`` plus ``member_id``
-        (when the catalog has one), so intake-esm drops any simulation/member
-        lacking a requested variable. The inner join leaves no NaN padding from
-        mismatched coordinates; it intersects them across every member in a key.
+        Check coverage within the catalog's ``groupby_attrs`` plus ``member_id``
+        (when present). Retain null identity values, such as ERA5's missing
+        member, which intake-esm's ``require_all_on`` grouping would drop.
+        The inner join intersects coordinates across every member in a key,
+        without NaN padding from mismatched coordinates.
 
         Parameters
         ----------
@@ -944,22 +945,33 @@ class DataCatalog(dict):
             ]
             if column in catalog.df.columns
         ]
-        complete = catalog.search(**search_query, require_all_on=require_all_on)
         found = catalog.search(**search_query).df
-        complete_ids = set(complete.df[require_all_on].itertuples(index=False))
+        complete_indices = []
         requested = set(search_query["variable_id"])
-        for identity, rows in found.groupby(require_all_on, sort=True):
-            if identity not in complete_ids:
+        for identity, rows in found.groupby(
+            require_all_on, sort=True, dropna=False, observed=True
+        ):
+            missing = requested - set(rows["variable_id"])
+            if missing:
                 logger.info(
                     "Excluding %s: missing requested catalog variables %s.",
                     dict(zip(require_all_on, identity)),
-                    sorted(requested - set(rows["variable_id"])),
+                    sorted(missing),
                 )
-        if complete.df.empty:
+            else:
+                complete_indices.extend(rows.index)
+        if not complete_indices:
             raise ValueError(
                 "No simulation/member contains all requested catalog variables "
                 f"{sorted(requested)}."
             )
+        complete = intake.open_esm_datastore(
+            {
+                "esmcat": catalog.esmcat.model_dump(),
+                "df": found.loc[complete_indices].reset_index(drop=True),
+            },
+            progressbar=False,
+        )
 
         # Record each asset's dimension sizes as it opens (coordinates only,
         # no data compute) so inner-join shortening can be reported per key.

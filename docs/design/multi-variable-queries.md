@@ -37,9 +37,10 @@ on `variable_id` and leave it out of `groupby_attrs`, so a multi-variable
 search already yields one intake key per simulation group. CADCAT adds a
 `join_new` on `member_id`.
 
-1. `require_all_on` is the catalog's `groupby_attrs` plus `member_id` (when
-   the catalog has that column). intake-esm keeps only the simulation/member
-   rows that have every requested catalog variable.
+1. Group catalog rows by `groupby_attrs` plus `member_id`, when the catalog has that column.
+   Keep only groups with every requested catalog variable.
+   Use `dropna=False` so ERA5 reanalysis rows with a null `member_id` remain eligible.
+   Intake-esm's `require_all_on` drops those rows, so this check runs before intake-esm opens the filtered catalog.
 2. Excluded members are logged at info level along with their missing
    variables. If no rows survive, the query fails.
 3. `to_dataset_dict` combines assets with
