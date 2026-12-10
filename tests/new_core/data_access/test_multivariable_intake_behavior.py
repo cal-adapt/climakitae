@@ -487,7 +487,7 @@ def test_data_catalog_excludes_members_missing_requested_variables(tmp_path, cap
     """Test retrieval keeps only complete members on shared, unpadded timestamps."""
     from climakitae.new_core.data_access.data_access import CATALOG_CADCAT, DataCatalog
 
-    caplog.set_level("INFO")
+    caplog.set_level("INFO", logger="climakitae.new_core.data_access.data_access")
 
     data_catalog = dict.__new__(DataCatalog)
     dict.__init__(data_catalog)
@@ -533,7 +533,7 @@ def test_data_catalog_reanalysis_without_member_id(
     """Keep complete reanalysis records without mixing coverage across sources."""
     from climakitae.new_core.data_access.data_access import DataCatalog
 
-    caplog.set_level("INFO")
+    caplog.set_level("INFO", logger="climakitae.new_core.data_access.data_access")
     catalog = _make_local_catalog(tmp_path)
     era5_records = catalog.df[catalog.df.member_id == "r1i1p1f1"].copy()
     era5_records["source_id"] = "ERA5"
@@ -791,7 +791,7 @@ def test_data_catalog_fails_when_no_member_has_complete_variable_coverage(
         "_source_variables": [],
     }
 
-    caplog.set_level("INFO")
+    caplog.set_level("INFO", logger="climakitae.new_core.data_access.data_access")
 
     with pytest.raises(ValueError, match="No simulation/member contains all requested"):
         data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
@@ -1151,7 +1151,7 @@ def test_warming_level_keeps_both_variables_across_historical_and_ssp(tmp_path, 
         "_derived_variables": [],
         "_source_variables": [],
     }
-    caplog.set_level("INFO")
+    caplog.set_level("INFO", logger="climakitae.new_core.data_access.data_access")
     retrieved = data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
 
     processor = WarmingLevel(value={"warming_levels": [2.0]})
