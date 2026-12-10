@@ -2904,9 +2904,33 @@ query validation rejects this mode for multi-variable queries.</p>
 <td><code>{}</code></td>
 <td>Preprocessing config.</td>
 </tr>
+<tr>
+<td><code>alpha</code></td>
+<td>float in (0, 1)</td>
+<td>unset</td>
+<td>Enables bootstrap confidence intervals at the <code>1 - alpha</code> level (lower/upper limit outputs prefixed <code>conf_int_</code>).</td>
+</tr>
+<tr>
+<td><code>bootstrap_runs</code></td>
+<td>int</td>
+<td><code>100</code></td>
+<td>Bootstrap resamples per series. An interval is NaN when fewer than 90% of refits succeed.</td>
+</tr>
+<tr>
+<td><code>bootstrap_seed</code></td>
+<td>int or <code>None</code></td>
+<td><code>None</code></td>
+<td>Set for reproducible intervals; results do not depend on <code>n_workers</code>. <code>np.random.seed</code> has no effect.</td>
+</tr>
+<tr>
+<td><code>n_workers</code></td>
+<td>int or <code>"auto"</code></td>
+<td><code>"auto"</code></td>
+<td>Worker processes for fitting. <code>"auto"</code> goes parallel on all available CPUs once a job needs ≥ 2,000 distribution fits (series × (1 + <code>bootstrap_runs</code>)); <code>1</code> fits serially.</td>
+</tr>
 </tbody>
 </table>
-<p>Internally the workflow extracts block extrema, fits the chosen distribution, and produces <code>return_values</code> plus <code>p_values</code> (KS p-value) DataArrays. Heavy lifting is in the vectorized helpers listed under <a href="#code-references">Code References</a>.</p>
+<p>Internally the workflow extracts block extrema, fits the chosen distribution, and produces <code>return_values</code> plus <code>p_values</code> (KS p-value) DataArrays. Each series is fitted once, with its bootstrap refits in the same pass, and large jobs are spread across a joblib/loky process pool. Heavy lifting is in the vectorized helpers listed under <a href="#code-references">Code References</a>.</p>
 <h2 id="top-level-parameters-basic-mode">Top-level parameters (basic mode)</h2>
 <table>
 <thead>
