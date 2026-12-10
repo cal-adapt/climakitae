@@ -40,7 +40,7 @@ The output contains the requested variables in request order. Dependencies follo
 - **Native units.** `convert_units` runs later, so derived functions receive the catalog units (for example, K for temperature).
 - **Full time series.** `warming_level` runs later, so time shifts such as `shift(time=...)` use the complete time series.
 - **One dataset per simulation.** `concat` runs later, so a dict of datasets is processed key by key.
-- **Point clips.** A Dataset with two or more dependency fields uses the common-cell point selection in `clip`. If the nearest cell is NaN, the derived output is NaN. See [Clip](clip.md#mode-3-single-point-closest-valid-gridcell).
+- **Point clips.** A Dataset with two or more dependency fields uses the common-cell point selection in `clip`. If the nearest cell is NaN, the derived output is NaN. A single catalog variable instead averages the valid 3×3 neighbor cells. This difference matters for LOCA2 points near the coast, where ocean cells are NaN. Check the output for NaN, or move the point inland. See [Clip](clip.md#mode-3-single-point-closest-valid-gridcell).
 - A `DataArray` value is returned unchanged.
 
 ## Parameters
