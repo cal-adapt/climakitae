@@ -183,6 +183,9 @@ def validate_bias_adjustment_station_data_param(
         logger.debug("No query provided for cross-validation")
         return False
 
+    if not _validate_no_clip(query):
+        return False
+
     # Validate required keys
     required_keys = ["stations"]
     missing_keys = [key for key in required_keys if key not in value]
@@ -746,6 +749,35 @@ def _validate_scenario_resolution_compatibility(query: Dict[str, Any]) -> bool:
             return False
 
     logger.debug("Scenario-resolution compatibility validation passed")
+    return True
+
+
+def _validate_no_clip(query: Dict[str, Any]) -> bool:
+    """Reject station bias adjustment combined with the clip processor.
+
+    ``clip`` runs before ``bias_adjust_model_to_station`` and removes the grid
+    that bias adjustment needs to select the grid cell nearest each station.
+    Bias adjustment already subsets the data to the station locations.
+
+    Parameters
+    ----------
+    query : Dict[str, Any]
+        Full query dictionary containing the requested processes.
+
+    Returns
+    -------
+    bool
+        True if the query does not request ``clip``, False otherwise.
+    """
+    processes = query.get("processes") or {}
+    if "clip" in processes:
+        msg = (
+            "\n\nStation bias adjustment cannot be combined with 'clip'. "
+            "Bias adjustment selects the grid cell nearest each station, so "
+            "remove 'clip' from .processes().\n\n"
+        )
+        logger.warning(msg)
+        return False
     return True
 
 

@@ -37,6 +37,7 @@ def _make_local_catalog(
     only_incomplete_members=False,
     include_wind_components=False,
     include_spatial_metadata=False,
+    mismatched_grid_mapping_value=False,
     asset_format="zarr",
 ):
     """Create a local multi-variable catalog with incomplete source coverage."""
@@ -168,8 +169,11 @@ def _make_local_catalog(
             dataset[variable_id].attrs.update(
                 {"units": units[variable_id], "grid_mapping": "crs"}
             )
+            crs_value = (
+                1 if mismatched_grid_mapping_value and variable_id == "pr" else 0
+            )
             dataset = dataset.assign_coords(
-                crs=xr.DataArray(0, attrs={"crs_wkt": "EPSG:4326"})
+                crs=xr.DataArray(crs_value, attrs={"crs_wkt": "EPSG:4326"})
             )
         if mismatched_calendar and variable_id == "pr":
             dataset["time"].encoding["calendar"] = "noleap"
@@ -808,6 +812,34 @@ def test_data_catalog_preserves_independent_units_and_crs_for_outputs(tmp_path):
     assert dataset["pr"].attrs["units"] == "mm day-1"
     assert dataset["wind_speed_10m"].attrs["grid_mapping"] == "crs"
     assert dataset["pr"].attrs["grid_mapping"] == "crs"
+    assert dataset.coords["crs"].attrs["crs_wkt"] == "EPSG:4326"
+
+
+def test_data_catalog_merges_variables_with_different_grid_mapping_values(tmp_path):
+    """Merge variables whose scalar grid-mapping placeholder values differ (CESM2)."""
+    from climakitae.new_core.data_access.data_access import CATALOG_CADCAT, DataCatalog
+
+    data_catalog = dict.__new__(DataCatalog)
+    dict.__init__(data_catalog)
+    data_catalog[CATALOG_CADCAT] = _make_local_catalog(
+        tmp_path,
+        spatial_grid=True,
+        include_spatial_metadata=True,
+        mismatched_grid_mapping_value=True,
+    )
+    query = {
+        "variable_id": ["tasmax", "pr"],
+        "_multi_variable_query": True,
+        "_requested_variables": ["tasmax", "pr"],
+        "_catalog_variable_ids": ["tasmax", "pr"],
+        "_derived_variables": [],
+        "_source_variables": [],
+    }
+
+    result = data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
+
+    dataset = next(iter(result.values()))
+    assert set(dataset.data_vars) == {"tasmax", "pr"}
     assert dataset.coords["crs"].attrs["crs_wkt"] == "EPSG:4326"
 
 

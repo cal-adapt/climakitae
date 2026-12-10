@@ -119,6 +119,10 @@ Consequences:
 - Because `clip` now runs before `concat`, it receives one dataset per
   simulation. For single-variable data, a point clip finds its cells once
   for each spatial grid and uses them for every simulation on that grid.
+- `clip` now runs before `bias_adjust_model_to_station` (priority 60), which
+  needs the full grid to select the cell nearest each station. Validation
+  rejects a query that requests both processors. Bias adjustment already
+  subsets the data to the station locations.
 
 ## Processor support
 

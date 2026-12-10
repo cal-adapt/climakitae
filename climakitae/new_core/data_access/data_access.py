@@ -968,7 +968,7 @@ class DataCatalog(dict):
         def _record_sizes(dataset):
             source = str(dataset.encoding.get("source", ""))
             asset_sizes[source.split("://", 1)[-1]] = dict(dataset.sizes)
-            return dataset
+            return _normalize_grid_mapping_values(dataset)
 
         result = complete.to_dataset_dict(
             xarray_combine_by_coords_kwargs={"join": "inner"},
@@ -1099,6 +1099,47 @@ class DataCatalog(dict):
         # Clear deprecated _catalog_key if it exists (backward compatibility)
         if hasattr(self, "_catalog_key"):
             self._catalog_key = None
+
+
+def _normalize_grid_mapping_values(dataset: xr.Dataset) -> xr.Dataset:
+    """Set scalar CF grid-mapping variables to a common placeholder value.
+
+    A CF grid-mapping variable carries the projection in its attributes; its
+    value has no meaning. Some stores of one simulation use different values
+    (for example ``Lambert_Conformal`` is 1 for ``t2`` and 0 for ``u10`` in
+    WRF CESM2), which makes the multi-variable merge fail.
+
+    Parameters
+    ----------
+    dataset : xr.Dataset
+        One opened catalog asset.
+
+    Returns
+    -------
+    xr.Dataset
+        The dataset with each scalar grid-mapping variable set to 0.
+    """
+    names = {
+        name
+        for var in dataset.data_vars.values()
+        for name in (var.attrs.get("grid_mapping"), var.encoding.get("grid_mapping"))
+        if name
+    }
+    names.update(
+        name
+        for name, var in dataset.variables.items()
+        if "grid_mapping_name" in var.attrs
+    )
+    updates = {
+        name: dataset[name].copy(data=np.zeros((), dtype=dataset[name].dtype))
+        for name in names
+        if name in dataset.variables and dataset[name].ndim == 0
+    }
+    if not updates:
+        return dataset
+    coords = {name: value for name, value in updates.items() if name in dataset.coords}
+    data_vars = {name: value for name, value in updates.items() if name not in coords}
+    return dataset.assign_coords(coords).assign(data_vars)
 
 
 def _get_closest_options(val, valid_options, cutoff=0.59):
