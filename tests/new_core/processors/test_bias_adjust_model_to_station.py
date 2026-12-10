@@ -31,7 +31,7 @@ class TestBiasCorrectStationDataInit:
         proc = self.ProcClass(cfg)
         assert proc.stations == ["Sacramento (KSAC)"]
         # defaults
-        assert proc.historical_slice == (1980, 2014)
+        assert proc.historical_slice == (1981, 2010)
         assert proc.window == 2160
         assert proc.nquantiles == 20
         assert proc.group == "time.dayofyear"

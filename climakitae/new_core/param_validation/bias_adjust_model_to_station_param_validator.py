@@ -52,6 +52,9 @@ from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.param_validation.abc_param_validation import (
     register_processor_validator,
 )
+from climakitae.new_core.param_validation.station_qa_validation import (
+    validate_station_request_qa,
+)
 from climakitae.new_core.processors.bias_adjust_model_to_station import (
     _VARIABLE_ID_TO_HDP_VARIABLE,
 )
@@ -110,48 +113,53 @@ def validate_bias_adjustment_station_data_param(
 ) -> bool:
     """Validate parameters for BiasAdjustModelToStation processor.
 
-    This function validates all parameters required for station bias adjustment:
-    - Station selection (must exist in the HDP catalog, all in one network)
-    - Historical slice (optional, must be valid years if provided)
-    - QDM parameters (window, nquantiles, group, kind)
-    - Variable compatibility (currently only temperature variables supported)
+        This function validates all parameters required for station bias adjustment:
+        - Station selection (must exist in the HDP catalog, all in one network)
+        - Historical slice (optional, must be valid years if provided)
+        - QDM parameters (window, nquantiles, group, kind)
+        - Variable compatibility (currently only temperature variables supported)
 
-    Parameters
-    ----------
-    value : Any
-        Dictionary containing station bias adjustment parameters. Expected keys:
-        - stations: list[str] - Station names or codes (REQUIRED)
-        - historical_slice: tuple[int, int], optional - Historical training period (default: (1980, 2014))
-        - window: int, optional - Seasonal grouping window (default: 2160)
-        - nquantiles: int, optional - Number of quantiles (default: 20)
-        - group: str, optional - Temporal grouping (default: "time.dayofyear")
-        - kind: str, optional - Adjustment kind (default: "+")
-    query : Dict[str, Any], optional
-        Full query dictionary for cross-validation with other parameters.
-        Used to check variable compatibility.
-    **kwargs : Any
-        Additional keyword arguments (unused, for interface compatibility).
+        Parameters
+        ----------
+        value : Any
+            Dictionary containing station bias adjustment parameters. Expected keys:
+            - stations: list[str] - Station names or codes (REQUIRED)
+    <<<<<<< HEAD
+            - historical_slice: tuple[int, int], optional - Historical training period, must span exactly 30 years (default: (1981, 2010))
+            - window: int, optional - Seasonal grouping window (default: 90)
+    =======
+            - historical_slice: tuple[int, int], optional - Historical training period (default: (1980, 2014))
+            - window: int, optional - Seasonal grouping window (default: 2160)
+    >>>>>>> main
+            - nquantiles: int, optional - Number of quantiles (default: 20)
+            - group: str, optional - Temporal grouping (default: "time.dayofyear")
+            - kind: str, optional - Adjustment kind (default: "+")
+        query : Dict[str, Any], optional
+            Full query dictionary for cross-validation with other parameters.
+            Used to check variable compatibility.
+        **kwargs : Any
+            Additional keyword arguments (unused, for interface compatibility).
 
-    Returns
-    -------
-    bool
-        True if parameters are valid, False otherwise.
+        Returns
+        -------
+        bool
+            True if parameters are valid, False otherwise.
 
-    Raises
-    ------
-    ValueError
-        If parameters are invalid with specific error messages.
-    TypeError
-        If parameter types are incorrect.
+        Raises
+        ------
+        ValueError
+            If parameters are invalid with specific error messages.
+        TypeError
+            If parameter types are incorrect.
 
-    Examples
-    --------
-    >>> params = {
-    ...     "stations": ["Sacramento (KSAC)"],
-    ...     "window": 2160
-    ... }
-    >>> validate_bias_adjustment_station_data_param(params)
-    True
+        Examples
+        --------
+        >>> params = {
+        ...     "stations": ["Sacramento (KSAC)"],
+        ...     "window": 2160
+        ... }
+        >>> validate_bias_adjustment_station_data_param(params)
+        True
     """
     logger.debug(
         "validate_bias_adjustment_station_data_param called with value: %s", value
@@ -231,6 +239,8 @@ def validate_bias_adjustment_station_data_param(
     if not _validate_scenario_resolution_compatibility(query):
         return False
     if not _validate_institution_id_requirement(query):
+        return False
+    if not validate_station_request_qa(query):
         return False
 
     logger.info(
@@ -357,7 +367,7 @@ def _validate_historical_slice(historical_slice: Any) -> bool:
         msg = (
             f"'historical_slice' must be a tuple of (start_year, end_year), "
             f"got {type(historical_slice).__name__}. "
-            f"Example: (1980, 2014)"
+            f"Example: (1981, 2010)"
         )
         logger.warning(msg)
         return False
@@ -388,6 +398,21 @@ def _validate_historical_slice(historical_slice: Any) -> bool:
         msg = (
             f"Start year ({start_year}) must be less than end year ({end_year}). "
             f"Please provide a valid time range."
+        )
+        logger.warning(msg)
+        return False
+
+    # Check exact 30-year span (inclusive of both endpoints). The station
+    # QA sheet's data-quality checks are precomputed over 30-year windows
+    # keyed by their center year, so a differently-sized historical_slice
+    # would have its center year checked against a QA result that doesn't
+    # actually describe the requested window.
+    span = end_year - start_year + 1
+    if span != 30:
+        msg = (
+            f"'historical_slice' must span exactly 30 years (inclusive), "
+            f"got {span} years for ({start_year}, {end_year}). "
+            f"Example: (1981, 2010)."
         )
         logger.warning(msg)
         return False
