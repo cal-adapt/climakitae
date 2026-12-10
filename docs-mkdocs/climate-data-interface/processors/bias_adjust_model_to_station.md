@@ -37,8 +37,8 @@ The processor takes a **dict**:
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `stations` | `list[str]` | `[]` | HDP `station_id` values to bias-adjust against (e.g. `"ASOSAWOS_69007093217"`). Required for non-trivial use. |
-| `historical_slice` | `tuple[int, int]` | `(1981, 2010)` | Years used as the training period. Must span exactly 30 years (inclusive), matching the QA sheet's precomputed 30-year windows — any other width is rejected before any data is fetched. Must also overlap each station's actual observational coverage, which varies per HDP station. Its midpoint year is checked against the station QA sheet (see Requirements). |
-| `window` | `int` | `90` | Window size (days) for seasonal grouping in QDM. |
+| `historical_slice` | `tuple[int, int]` | `(1980, 2014)` | Years used as the training period. Must overlap each station's actual observational coverage, which varies per HDP station. |
+| `window` | `int` | `2160` | Window size (hours) for temporal grouping in QDM. |
 | `nquantiles` | `int` | `20` | Number of quantiles for the QDM mapping. |
 | `group` | `str` | `"time.dayofyear"` | Temporal grouping passed to `xclim` QDM. |
 | `kind` | `str` | `"+"` | Adjustment kind: `"+"` (additive) or `"*"` (multiplicative). |

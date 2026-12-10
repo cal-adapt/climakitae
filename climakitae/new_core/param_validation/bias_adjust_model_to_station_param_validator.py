@@ -23,7 +23,7 @@ Examples
 >>> params = {
 ...     "stations": ["KSAC", "KSFO"],
 ...     "time_slice": (2030, 2060),
-...     "window": 90,
+...     "window": 2160,
 ...     "nquantiles": 20
 ... }
 >>> validate_bias_adjustment_station_data_param(params)
@@ -113,48 +113,53 @@ def validate_bias_adjustment_station_data_param(
 ) -> bool:
     """Validate parameters for BiasAdjustModelToStation processor.
 
-    This function validates all parameters required for station bias adjustment:
-    - Station selection (must exist in the HDP catalog, all in one network)
-    - Historical slice (optional, must be valid years if provided)
-    - QDM parameters (window, nquantiles, group, kind)
-    - Variable compatibility (currently only temperature variables supported)
+        This function validates all parameters required for station bias adjustment:
+        - Station selection (must exist in the HDP catalog, all in one network)
+        - Historical slice (optional, must be valid years if provided)
+        - QDM parameters (window, nquantiles, group, kind)
+        - Variable compatibility (currently only temperature variables supported)
 
-    Parameters
-    ----------
-    value : Any
-        Dictionary containing station bias adjustment parameters. Expected keys:
-        - stations: list[str] - Station names or codes (REQUIRED)
-        - historical_slice: tuple[int, int], optional - Historical training period, must span exactly 30 years (default: (1981, 2010))
-        - window: int, optional - Seasonal grouping window (default: 90)
-        - nquantiles: int, optional - Number of quantiles (default: 20)
-        - group: str, optional - Temporal grouping (default: "time.dayofyear")
-        - kind: str, optional - Adjustment kind (default: "+")
-    query : Dict[str, Any], optional
-        Full query dictionary for cross-validation with other parameters.
-        Used to check variable compatibility.
-    **kwargs : Any
-        Additional keyword arguments (unused, for interface compatibility).
+        Parameters
+        ----------
+        value : Any
+            Dictionary containing station bias adjustment parameters. Expected keys:
+            - stations: list[str] - Station names or codes (REQUIRED)
+    <<<<<<< HEAD
+            - historical_slice: tuple[int, int], optional - Historical training period, must span exactly 30 years (default: (1981, 2010))
+            - window: int, optional - Seasonal grouping window (default: 90)
+    =======
+            - historical_slice: tuple[int, int], optional - Historical training period (default: (1980, 2014))
+            - window: int, optional - Seasonal grouping window (default: 2160)
+    >>>>>>> main
+            - nquantiles: int, optional - Number of quantiles (default: 20)
+            - group: str, optional - Temporal grouping (default: "time.dayofyear")
+            - kind: str, optional - Adjustment kind (default: "+")
+        query : Dict[str, Any], optional
+            Full query dictionary for cross-validation with other parameters.
+            Used to check variable compatibility.
+        **kwargs : Any
+            Additional keyword arguments (unused, for interface compatibility).
 
-    Returns
-    -------
-    bool
-        True if parameters are valid, False otherwise.
+        Returns
+        -------
+        bool
+            True if parameters are valid, False otherwise.
 
-    Raises
-    ------
-    ValueError
-        If parameters are invalid with specific error messages.
-    TypeError
-        If parameter types are incorrect.
+        Raises
+        ------
+        ValueError
+            If parameters are invalid with specific error messages.
+        TypeError
+            If parameter types are incorrect.
 
-    Examples
-    --------
-    >>> params = {
-    ...     "stations": ["Sacramento (KSAC)"],
-    ...     "window": 90
-    ... }
-    >>> validate_bias_adjustment_station_data_param(params)
-    True
+        Examples
+        --------
+        >>> params = {
+        ...     "stations": ["Sacramento (KSAC)"],
+        ...     "window": 2160
+        ... }
+        >>> validate_bias_adjustment_station_data_param(params)
+        True
     """
     logger.debug(
         "validate_bias_adjustment_station_data_param called with value: %s", value
@@ -422,7 +427,7 @@ def _validate_window(window: Any) -> bool:
     Parameters
     ----------
     window : Any
-        Window size in days.
+        Window size in hours.
 
     Returns
     -------
@@ -430,7 +435,7 @@ def _validate_window(window: Any) -> bool:
         True if window is valid, False otherwise.
     """
     if not isinstance(window, int):
-        msg = f"'window' must be an integer (days), got {type(window).__name__}"
+        msg = f"'window' must be an integer, got {type(window).__name__}"
         logger.warning(msg)
         return False
 
@@ -439,15 +444,28 @@ def _validate_window(window: Any) -> bool:
         logger.warning(msg)
         return False
 
-    if window > 365:
+    if window < 672:
         msg = (
-            f"'window' ({window} days) exceeds one year. "
-            f"Typical values are 30-90 days for seasonal grouping."
+            f"'window'={window} hours is shorter than recommended and will "
+            "overfit to the observations' day-to-day variability (i.e., inject "
+            "artificial day-to-day noise to the adjusted simulation data). "
+            "We recommend a window of at least 672 hours (+/- 14 days) "
+            "Re-run with an updated window or exercise caution when evaluating "
+            "these results!"
+        )
+        logger.warning(msg)
+        return True
+
+    if window > 8760:
+        msg = (
+            f"'window' ({window} hours) exceeds one year (8760 hours). "
+            "Typical values are 720-2160 hours (30-90 days) "
+            "for seasonal grouping."
         )
         logger.warning(msg)
         return False
 
-    logger.debug("Window validation passed: %d days", window)
+    logger.debug("Window validation passed: %d hours", window)
     return True
 
 
@@ -507,7 +525,7 @@ def _validate_group(group: Any) -> bool:
     if group not in valid_groups:
         msg = (
             f"'group' must be one of {valid_groups}, got '{group}'. "
-            f"'time.dayofyear' is recommended for daily data."
+            f"'time.dayofyear' is recommended."
         )
         logger.warning(msg)
         return False
@@ -574,8 +592,8 @@ def _validate_variable_compatibility(query: Dict[str, Any]) -> bool:
     # Handle both string and list inputs
     if isinstance(variable_id, str):
         variable_ids = [variable_id]
-    elif isinstance(variable_id, list):
-        variable_ids = variable_id
+    elif isinstance(variable_id, (list, tuple)):
+        variable_ids = list(variable_id)
     else:
         return True  # Unknown format, skip validation
 
@@ -590,6 +608,12 @@ def _validate_variable_compatibility(query: Dict[str, Any]) -> bool:
             f"(or 'tdps_derived') observations."
         )
         logger.warning(msg)
+        return False
+
+    if len(variable_ids) > 1:
+        logger.warning(
+            "Station bias adjustment does not support multi-variable queries."
+        )
         return False
 
     logger.debug("Variable compatibility check passed")
