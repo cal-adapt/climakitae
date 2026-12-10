@@ -37,6 +37,7 @@ def _make_local_catalog(
     only_incomplete_members=False,
     include_wind_components=False,
     include_spatial_metadata=False,
+    mismatched_grid_mapping_value=False,
     asset_format="zarr",
 ):
     """Create a local multi-variable catalog with incomplete source coverage."""
@@ -168,8 +169,11 @@ def _make_local_catalog(
             dataset[variable_id].attrs.update(
                 {"units": units[variable_id], "grid_mapping": "crs"}
             )
+            crs_value = (
+                1 if mismatched_grid_mapping_value and variable_id == "pr" else 0
+            )
             dataset = dataset.assign_coords(
-                crs=xr.DataArray(0, attrs={"crs_wkt": "EPSG:4326"})
+                crs=xr.DataArray(crs_value, attrs={"crs_wkt": "EPSG:4326"})
             )
         if mismatched_calendar and variable_id == "pr":
             dataset["time"].encoding["calendar"] = "noleap"
@@ -483,7 +487,7 @@ def test_data_catalog_excludes_members_missing_requested_variables(tmp_path, cap
     """Test retrieval keeps only complete members on shared, unpadded timestamps."""
     from climakitae.new_core.data_access.data_access import CATALOG_CADCAT, DataCatalog
 
-    caplog.set_level("INFO")
+    caplog.set_level("INFO", logger="climakitae.new_core.data_access.data_access")
 
     data_catalog = dict.__new__(DataCatalog)
     dict.__init__(data_catalog)
@@ -529,7 +533,7 @@ def test_data_catalog_reanalysis_without_member_id(
     """Keep complete reanalysis records without mixing coverage across sources."""
     from climakitae.new_core.data_access.data_access import DataCatalog
 
-    caplog.set_level("INFO")
+    caplog.set_level("INFO", logger="climakitae.new_core.data_access.data_access")
     catalog = _make_local_catalog(tmp_path)
     era5_records = catalog.df[catalog.df.member_id == "r1i1p1f1"].copy()
     era5_records["source_id"] = "ERA5"
@@ -787,12 +791,22 @@ def test_data_catalog_fails_when_no_member_has_complete_variable_coverage(
         "_source_variables": [],
     }
 
-    caplog.set_level("INFO")
+    caplog.set_level("INFO", logger="climakitae.new_core.data_access.data_access")
 
     with pytest.raises(ValueError, match="No simulation/member contains all requested"):
         data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
 
     assert "missing requested catalog variables ['pr']" in caplog.text
+
+
+def _get_and_derive(data_catalog, query, catalog_key):
+    """Retrieve catalog fields, then calculate derived outputs as the pipeline does."""
+    from climakitae.new_core.processors.derive_variables import DeriveVariables
+
+    result = data_catalog.get_data(query, catalog_key=catalog_key)
+    for dataset in result.values():
+        assert list(dataset.data_vars) == query["_catalog_variable_ids"]
+    return DeriveVariables().execute(result, {"variable_id": query["variable_id"]})
 
 
 def test_data_catalog_computes_derived_and_native_variables_in_request_order(
@@ -812,10 +826,9 @@ def test_data_catalog_computes_derived_and_native_variables_in_request_order(
         "_requested_variables": ["wind_speed_10m", "pr"],
         "_derived_variables": ["wind_speed_10m"],
         "_catalog_variable_ids": ["u10", "v10", "pr"],
-        "_source_variables": ["u10", "v10"],
     }
 
-    result = data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
+    result = _get_and_derive(data_catalog, query, CATALOG_CADCAT)
 
     dataset = next(iter(result.values()))
     assert list(dataset.data_vars) == ["wind_speed_10m", "pr"]
@@ -845,16 +858,43 @@ def test_data_catalog_preserves_independent_units_and_crs_for_outputs(tmp_path):
         "_requested_variables": ["wind_speed_10m", "pr"],
         "_derived_variables": ["wind_speed_10m"],
         "_catalog_variable_ids": ["u10", "v10", "pr"],
-        "_source_variables": ["u10", "v10"],
     }
 
-    result = data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
+    result = _get_and_derive(data_catalog, query, CATALOG_CADCAT)
 
     dataset = next(iter(result.values()))
     assert dataset["wind_speed_10m"].attrs["units"] == "m/s"
     assert dataset["pr"].attrs["units"] == "mm day-1"
     assert dataset["wind_speed_10m"].attrs["grid_mapping"] == "crs"
     assert dataset["pr"].attrs["grid_mapping"] == "crs"
+    assert dataset.coords["crs"].attrs["crs_wkt"] == "EPSG:4326"
+
+
+def test_data_catalog_merges_variables_with_different_grid_mapping_values(tmp_path):
+    """Merge variables whose scalar grid-mapping placeholder values differ (CESM2)."""
+    from climakitae.new_core.data_access.data_access import CATALOG_CADCAT, DataCatalog
+
+    data_catalog = dict.__new__(DataCatalog)
+    dict.__init__(data_catalog)
+    data_catalog[CATALOG_CADCAT] = _make_local_catalog(
+        tmp_path,
+        spatial_grid=True,
+        include_spatial_metadata=True,
+        mismatched_grid_mapping_value=True,
+    )
+    query = {
+        "variable_id": ["tasmax", "pr"],
+        "_multi_variable_query": True,
+        "_requested_variables": ["tasmax", "pr"],
+        "_catalog_variable_ids": ["tasmax", "pr"],
+        "_derived_variables": [],
+        "_source_variables": [],
+    }
+
+    result = data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
+
+    dataset = next(iter(result.values()))
+    assert set(dataset.data_vars) == {"tasmax", "pr"}
     assert dataset.coords["crs"].attrs["crs_wkt"] == "EPSG:4326"
 
 
@@ -885,10 +925,9 @@ def test_data_catalog_computes_shared_dependencies_without_dropping_requested_so
         ],
         "_derived_variables": ["wind_direction_10m", "wind_speed_10m"],
         "_catalog_variable_ids": ["u10", "v10", "pr"],
-        "_source_variables": ["u10", "v10"],
     }
 
-    result = data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
+    result = _get_and_derive(data_catalog, query, CATALOG_CADCAT)
 
     dataset = next(iter(result.values()))
     assert list(dataset.data_vars) == [
@@ -941,10 +980,9 @@ def test_data_catalog_preserves_dependencies_when_derived_registration_keeps_the
         "_requested_variables": ["tasmax_plus_one", "tasmax"],
         "_derived_variables": ["tasmax_plus_one"],
         "_catalog_variable_ids": ["tasmax"],
-        "_source_variables": ["tasmax"],
     }
 
-    result = data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
+    result = _get_and_derive(data_catalog, query, CATALOG_CADCAT)
 
     dataset = next(iter(result.values()))
     assert list(dataset.data_vars) == ["tasmax_plus_one", "tasmax"]
@@ -994,14 +1032,13 @@ def test_data_catalog_rejects_custom_derived_alias_in_multi_variable_query(
         "_requested_variables": ["requested_derived", "pr"],
         "_derived_variables": ["requested_derived"],
         "_catalog_variable_ids": ["tasmax", "pr"],
-        "_source_variables": ["tasmax"],
     }
 
     with pytest.raises(
         ValueError,
-        match=r"missing requested output variables \['requested_derived'\]",
+        match=r"did not return its registered output name",
     ):
-        data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
+        _get_and_derive(data_catalog, query, CATALOG_CADCAT)
 
 
 def test_scalar_custom_derived_query_remains_compatible(tmp_path):
@@ -1028,8 +1065,6 @@ def test_scalar_custom_derived_query_remains_compatible(tmp_path):
     )
     query = {
         "variable_id": "tasmax_plus_one",
-        "_derived_variable": "tasmax_plus_one",
-        "_source_variables": ["tasmax"],
     }
 
     result = data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
@@ -1116,7 +1151,7 @@ def test_warming_level_keeps_both_variables_across_historical_and_ssp(tmp_path, 
         "_derived_variables": [],
         "_source_variables": [],
     }
-    caplog.set_level("INFO")
+    caplog.set_level("INFO", logger="climakitae.new_core.data_access.data_access")
     retrieved = data_catalog.get_data(query, catalog_key=CATALOG_CADCAT)
 
     processor = WarmingLevel(value={"warming_levels": [2.0]})
