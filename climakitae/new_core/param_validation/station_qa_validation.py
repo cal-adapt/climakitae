@@ -177,11 +177,15 @@ def resolve_station_to_source_id(
 
 def _historical_slice_center_year(historical_slice: tuple[int, int]) -> int:
     """Midpoint year of a `(start_year, end_year)` training window.
-    For a 30-year span this always lands 15 years after `start_year` and
-    14 years before `end_year`.
+
+    An odd-length span has a single exact middle year. An even-length span
+    (including the 30-year span `historical_slice` is required to be) has
+    no exact middle, so this breaks the tie by rounding up: e.g. for a
+    30-year span this always lands 15 years after `start_year` and 14
+    years before `end_year`.
     """
     start, end = historical_slice
-    return (start + end) // 2 + 1
+    return start + (end - start + 1) // 2
 
 
 def _recenter_historical_slice(

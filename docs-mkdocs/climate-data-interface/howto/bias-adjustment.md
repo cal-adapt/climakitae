@@ -48,7 +48,7 @@ The midpoint year of `historical_slice` (the training reference window) is check
 `historical_slice` must span exactly 30 years (inclusive) -- e.g. `(1986, 2015)`, `(1982, 2011)` -- or the query is rejected before this check (or any data fetch) even runs, since the QA sheet's values are precomputed over 30-year windows.
 
 ```python
-# Error: historical_slice=(1986, 2015) centers on 2000, where KSAN's tas
+# Error: historical_slice=(1985, 2014) centers on 2000, where KSAN's tas
 # record fails total-time-window itself, so the query is rejected before
 # any data is fetched.
 data = (cd
@@ -60,19 +60,19 @@ data = (cd
         "time_slice": (2060, 2070),
         "bias_adjust_model_to_station": {
             "stations": ["KSAN"],
-            "historical_slice": (1986, 2015),
+            "historical_slice": (1985, 2014),
         },
     })
     .get())
 # -> None, with a logged error:
 #    "Error: Too much missing data for station 'KSAN', variable 'tas', from
-#    1986-2015. Related issues: Too many missing station values for
+#    1985-2014. Related issues: Too many missing station values for
 #    February, May, July, August, September, November, December. Closest
-#    usable time ranges: 1985-2014 or 1987-2016"
+#    usable time ranges: 1984-2013 or 1986-2015"
 
-# Warning: historical_slice=(1982, 2011) centers on 1996, where KSAN's t2
-# record is missing July/August/September, but total-time-window itself is
-# clear, so the query still runs.
+# Warning: historical_slice=(1982, 2011) centers on 1997, where KSAN's t2
+# record is missing July/August/September/November, but total-time-window
+# itself is clear, so the query still runs.
 data = (cd
     .activity_id("WRF")
     .institution_id("UCLA")

@@ -51,12 +51,12 @@ The processor takes a **dict**:
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
 - **`historical_slice` must span exactly 30 years (inclusive)**: e.g. `(1981, 2010)`, `(1986, 2015)`. Any other width is rejected before any data is fetched — this matches the QA sheet's precomputed 30-year windows (see below), so a differently-sized slice's center year wouldn't actually correspond to what the sheet is checking.
-- **Training-window QA check**: the midpoint year of `historical_slice` (e.g. `(1986, 2015)` → 2000) is checked against a QA sheet for each requested station/variable (`climakitae/data/weather_station_qa.csv`, keyed by station `source-id`). Each column header is the center year of the 30-year window it describes (14 years before it, 15 after). `total-time-window` is the sole row that blocks the query. If it's flagged for the requested center year, the query is rejected with a message like:
+- **Training-window QA check**: the midpoint year of `historical_slice` (e.g. `(1985, 2014)` → 2000) is checked against a QA sheet for each requested station/variable (`climakitae/data/weather_station_qa.csv`, keyed by station `source-id`). Each column header is the center year of the 30-year window it describes (its start year is 15 years before it, its end year 14 years after). `total-time-window` is the sole row that blocks the query. If it's flagged for the requested center year, the query is rejected with a message like:
 
     ```
-    Error: Too much missing data for station 'KSAN', variable 'tas', from 1986-2015.
+    Error: Too much missing data for station 'KSAN', variable 'tas', from 1985-2014.
     Related issues: Too many missing station values for February, May, July, August, September, November, December.
-    Closest usable time ranges: 1985-2014 or 1987-2016
+    Closest usable time ranges: 1984-2013 or 1986-2015
     ```
 
     naming any other flagged rows (`window_missing_nans`, the per-month/diurnal checks) as the likely reason — rows whose name ends in `_nans` are grouped under one "too many missing station values" phrase, since missing data is their common cause; any other kind of check (a future test type) is named on its own — and suggesting the nearest `historical_slice` range(s) of the same width, re-centered on the nearest year(s) where `total-time-window` itself is clear. If `total-time-window` passes but other rows are flagged, the query still proceeds with a warning naming those rows and their own nearest clear year(s). The resulting localized dataset may be biased but the query itself is not blocked.

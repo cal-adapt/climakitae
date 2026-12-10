@@ -901,7 +901,7 @@ class TestValidateStationQaHook:
                     "source-id": "KBAD",
                     "variable": "tas",
                     "test": "total-time-window",
-                    2030: 1,
+                    2031: 1,
                 },
             ]
         )
@@ -910,7 +910,7 @@ class TestValidateStationQaHook:
         query["processes"] = {
             "bias_adjust_model_to_station": {
                 "stations": ["ASOSAWOS_72483023225"],
-                # 30-year span; center year = (2016 + 2045) // 2 = 2030, flagged above
+                # 30-year span; center year = start + 15 = 2031, flagged above
                 "historical_slice": (2016, 2045),
             },
         }
