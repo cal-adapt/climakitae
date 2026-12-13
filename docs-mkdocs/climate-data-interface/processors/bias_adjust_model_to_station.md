@@ -47,9 +47,19 @@ The processor takes a **dict**:
 
 - **Activity ID**: WRF (dynamical downscaling). LOCA2 already includes statistical bias adjustment at the watershed level and is not the intended input.
 - **Variable**: Designed for hourly `t2` (temperature, matched to HDP's `tas`) or `dew_point` (dewpoint, matched to HDP's `tdps`, or `tdps_derived` where `tdps` isn't available). Not every HDP network provides every variable — requesting a station from a network known not to provide the needed variable is rejected up front.
-- **Time coverage**: Input must overlap the requested historical training period (default 1980–2014). HDP station coverage varies widely by station, from a few years to multiple decades.
+- **Time coverage**: Input must overlap the requested historical training period (default 1981–2010). HDP station coverage varies widely by station, from a few years to multiple decades.
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
+- **`historical_slice` must span exactly 30 years (inclusive)**: e.g. `(1981, 2010)`, `(1986, 2015)`. Any other width is rejected before any data is fetched — this matches the QA sheet's precomputed 30-year windows (see below), so a differently-sized slice's center year wouldn't actually correspond to what the sheet is checking.
+- **Training-window QA check**: the midpoint year of `historical_slice` (e.g. `(1985, 2014)` → 2000) is checked against a QA sheet for each requested station/variable (`climakitae/data/weather_station_qa.csv`, keyed by station `source-id`). Each column header is the center year of the 30-year window it describes (its start year is 15 years before it, its end year 14 years after). `total-time-window` is the sole row that blocks the query. If it's flagged for the requested center year, the query is rejected with a message like:
+
+    ```
+    Error: Too much missing data for station 'KSAN', variable 'tas', from 1985-2014.
+    Related issues: Too many missing station values for February, May, July, August, September, November, December.
+    Closest usable time ranges: 1984-2013 or 1986-2015
+    ```
+
+    naming any other flagged rows (`window_missing_nans`, the per-month/diurnal checks) as the likely reason — rows whose name ends in `_nans` are grouped under one "too many missing station values" phrase, since missing data is their common cause; any other kind of check (a future test type) is named on its own — and suggesting the nearest `historical_slice` range(s) of the same width, re-centered on the nearest year(s) where `total-time-window` itself is clear. If `total-time-window` passes but other rows are flagged, the query still proceeds with a warning naming those rows and their own nearest clear year(s). The resulting localized dataset may be biased but the query itself is not blocked.
 
 ## Example
 
@@ -92,8 +102,4 @@ data = (ClimateData()
 
 - [Processor index](index.md)
 - [`climakitae/new_core/processors/bias_adjust_model_to_station.py`](https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/bias_adjust_model_to_station.py)
-<<<<<<< HEAD
-- [How-To: bias correction](../howto/bias-adjustment.md)
-=======
 - [How-To: bias adjustment](../howto/bias-adjustment.md)
->>>>>>> main
