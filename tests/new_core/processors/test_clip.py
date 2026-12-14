@@ -1736,6 +1736,18 @@ class TestClipDataToPointsAsMask:
             assert (cell.sel(sim="too_hot", warming_level=1.5) == 100.0).all()
             assert (cell.sel(sim="complete") == 100.0).all()
 
+    def test_mask_nan_samples_filled_from_neighbors(self):
+        """Test NaN samples at a selected cell use the 3x3 mean; valid samples stay."""
+        ds = self._gwl_dataset(missing_first_gwl=False)
+        ds["t2max"][1, 1, 0, 1, 1] = np.nan
+
+        result = Clip._clip_data_to_points_as_mask(ds, [(1.0, 1.0)])
+
+        cell = result["t2max"].sel(lat=1.0, lon=1.0)
+        assert cell.sel(sim="complete", warming_level=1.5, time=0) == 10.0
+        assert (cell.sel(sim="complete", warming_level=1.5, time=1) == 100.0).all()
+        assert (cell.sel(sim="too_hot") == 100.0).all()
+
     def test_extract_points_single(self):
         """Test extract_points=True with single point - outcome: 'points' dimension."""
         point_list = [(37.0, -119.0)]
