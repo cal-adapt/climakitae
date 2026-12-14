@@ -753,7 +753,9 @@ class Clip(DataProcessor):
 
         Multi-variable Datasets use the nearest coordinate cell, constrained by an
         explicit landmask when available. They do not inspect measurements to move
-        away from NaNs. Single-variable inputs retain the existing validity search.
+        away from NaNs. For single-variable inputs, the nearest cell is valid if
+        any sample has data. If every sample is NaN, this method returns the mean
+        of valid cells in the immediate 3x3 neighborhood, if any exist.
 
         Parameters
         ----------
