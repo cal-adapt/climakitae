@@ -782,18 +782,13 @@ class Clip(DataProcessor):
         closest_gridcell = get_closest_gridcell(dataset, lat, lon, print_coords=False)
 
         if closest_gridcell is not None:
-            # Check if this gridcell has valid data (check first variable, first time step)
+            # The gridcell has no data (e.g. a water cell) only if every sample
+            # is NaN. One sample is not sufficient: an all-NaN slice (e.g. a
+            # warming level that a simulation does not reach) can be first.
             first_var = next(iter(closest_gridcell.data_vars))
             test_data = closest_gridcell[first_var]
 
-            # Identify spatial dimensions
             spatial_dims = [d for d in test_data.dims if d in ["x", "y", "lat", "lon"]]
-
-            # Get a sample data point (first time step, first sim if available)
-            # Reduce all non-spatial dimensions to a single point
-            for dim in test_data.dims:
-                if dim not in spatial_dims:
-                    test_data = test_data.isel({dim: 0})
 
             if not test_data.isnull().all():
                 # Log coordinates safely — not all selections will retain spatial dims
@@ -1204,8 +1199,8 @@ class Clip(DataProcessor):
         1. Index each lat/lon to the closest grid cell, constrained by an explicit
            landmask when available
         2. Preserve NaNs for multi-variable Datasets; for single-variable inputs,
-           fill each NaN sample at a selected cell with the mean of the valid
-           values in its 3x3 neighborhood (valid samples are not changed)
+           fill selected cells that are NaN in every sample (e.g. water cells)
+           with the mean of the valid values in their 3x3 neighborhood
         3. Set all non-selected grid cells to NaN
         4. Return the masked gridded dataset
 
@@ -1345,18 +1340,23 @@ class Clip(DataProcessor):
         masked_data = bbox_data.where(mask_da)
 
         if not multivariable:
-            # Single-variable inputs fill NaN samples at a selected cell (e.g. a
-            # water cell) with the mean of the valid values in its 3x3
-            # neighborhood. The fill is per sample, so valid values are never
-            # replaced, and slices that are all NaN (e.g. a warming level that a
-            # simulation does not reach) stay NaN.
+            # Single-variable inputs fill selected cells that are NaN in every
+            # sample (e.g. water cells) with the mean of the valid values in
+            # their 3x3 neighborhood. An all-NaN slice (e.g. a warming level
+            # that a simulation does not reach) does not make a cell NaN in
+            # every sample, and stays NaN because its neighbors are NaN too.
+            non_spatial_dims = [
+                d for d in bbox_data.dims if d not in (lat_dim, lon_dim)
+            ]
+            no_data_cells = bbox_data.isnull().all(dim=non_spatial_dims)
             neighborhood_mean = bbox_data.rolling(
                 {lat_dim: 3, lon_dim: 3}, center=True, min_periods=1
             ).mean()
-            masked_data = masked_data.fillna(neighborhood_mean.where(mask_da))
+            masked_data = masked_data.fillna(
+                neighborhood_mean.where(no_data_cells).where(mask_da)
+            )
             logger.debug(
-                "Filling NaN samples at %d selected cells with 3x3 neighborhood means",
-                len(unique_indices),
+                "Filling selected cells with no data from 3x3 neighborhood means"
             )
 
         logger.debug(
