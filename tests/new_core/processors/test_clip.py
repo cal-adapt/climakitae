@@ -1699,6 +1699,43 @@ class TestClipDataToPointsAsMask:
         assert result is not None
         assert "lat" in result.dims
 
+    def _gwl_dataset(self, missing_first_gwl: bool) -> xr.Dataset:
+        """Build (sim, warming_level, time, lat, lon) data with distinct point cells.
+
+        Selected cells hold 100 and their neighbors hold 10, so any 3x3
+        averaging is visible. The first sim can be missing the first GWL, as
+        the concat outer join produces when a model never reaches that GWL.
+        """
+        data = np.full((2, 2, 2, 5, 5), 10.0)
+        data[:, :, :, 1, 1] = 100.0
+        data[:, :, :, 3, 3] = 100.0
+        if missing_first_gwl:
+            data[0, 0] = np.nan
+        return xr.Dataset(
+            {"t2max": (("sim", "warming_level", "time", "lat", "lon"), data)},
+            coords={
+                "sim": ["too_hot", "complete"],
+                "warming_level": [0.8, 1.5],
+                "time": [0, 1],
+                "lat": np.arange(5.0),
+                "lon": np.arange(5.0),
+            },
+        )
+
+    def test_mask_all_nan_gwl_slice_does_not_average_valid_cells(self):
+        """Test a skipped first GWL does not replace valid point values with 3x3 means."""
+        points = [(1.0, 1.0), (3.0, 3.0)]
+
+        result = Clip._clip_data_to_points_as_mask(
+            self._gwl_dataset(missing_first_gwl=True), points
+        )
+
+        for lat, lon in points:
+            cell = result["t2max"].sel(lat=lat, lon=lon)
+            assert cell.sel(sim="too_hot", warming_level=0.8).isnull().all()
+            assert (cell.sel(sim="too_hot", warming_level=1.5) == 100.0).all()
+            assert (cell.sel(sim="complete") == 100.0).all()
+
     def test_extract_points_single(self):
         """Test extract_points=True with single point - outcome: 'points' dimension."""
         point_list = [(37.0, -119.0)]
