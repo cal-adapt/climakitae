@@ -754,11 +754,9 @@ class Clip(DataProcessor):
     ) -> tuple[str, str, list[tuple[int, int]]] | None:
         """Find the grid cells that a single-variable point clip selects.
 
-        Use the nearest cell if it has valid data at the first index of each
-        non-spatial dimension. Otherwise, use the valid cells in the 3x3
-        neighborhood. This matches ``get_closest_gridcell``, but returns the
-        cell indices so that the same selection can be used for other datasets
-        on the same grid.
+        Use the nearest cell if any sample has data. Otherwise, use the valid
+        cells in the 3x3 neighborhood. Return indices so other datasets on
+        the same grid can use the same selection.
 
         Returns
         -------
@@ -780,8 +778,10 @@ class Clip(DataProcessor):
             return None
 
         def _is_valid(i: int, j: int) -> bool:
+            """Check the full cell only when the sample cannot confirm validity."""
             cell = dataset.isel({dim1: i, dim2: j})
-            return _check_has_valid_data(_reduce_to_single_point(cell, dim1, dim2))
+            sample = _reduce_to_single_point(cell, dim1, dim2)
+            return _check_has_valid_data(sample) or _check_has_valid_data(cell)
 
         if _is_valid(idx1, idx2):
             return dim1, dim2, [(int(idx1), int(idx2))]
@@ -881,7 +881,9 @@ class Clip(DataProcessor):
 
         Multi-variable Datasets use the nearest coordinate cell, constrained by an
         explicit landmask when available. They do not inspect measurements to move
-        away from NaNs. Single-variable inputs retain the existing validity search.
+        away from NaNs. For single-variable inputs, the nearest cell is valid if
+        any sample has data. If every sample is NaN, this method returns the mean
+        of valid cells in the immediate 3x3 neighborhood, if any exist.
 
         Parameters
         ----------
@@ -910,18 +912,13 @@ class Clip(DataProcessor):
         closest_gridcell = get_closest_gridcell(dataset, lat, lon, print_coords=False)
 
         if closest_gridcell is not None:
-            # Check if this gridcell has valid data (check first variable, first time step)
+            # The gridcell has no data (e.g. a water cell) only if every sample
+            # is NaN. One sample is not sufficient: an all-NaN slice (e.g. a
+            # warming level that a simulation does not reach) can be first.
             first_var = next(iter(closest_gridcell.data_vars))
             test_data = closest_gridcell[first_var]
 
-            # Identify spatial dimensions
             spatial_dims = [d for d in test_data.dims if d in ["x", "y", "lat", "lon"]]
-
-            # Get a sample data point (first time step, first sim if available)
-            # Reduce all non-spatial dimensions to a single point
-            for dim in test_data.dims:
-                if dim not in spatial_dims:
-                    test_data = test_data.isel({dim: 0})
 
             if not test_data.isnull().all():
                 # Log coordinates safely — not all selections will retain spatial dims
@@ -1331,8 +1328,9 @@ class Clip(DataProcessor):
         This method treats the list of lat/lon points as a spatial mask:
         1. Index each lat/lon to the closest grid cell, constrained by an explicit
            landmask when available
-        2. Preserve NaNs for multi-variable Datasets; single-variable inputs retain
-           the existing 3x3 neighborhood fallback
+        2. Preserve NaNs for multi-variable Datasets; for single-variable inputs,
+           fill selected cells that are NaN in every sample (e.g. water cells)
+           with the mean of the valid values in their 3x3 neighborhood
         3. Set all non-selected grid cells to NaN
         4. Return the masked gridded dataset
 
@@ -1439,116 +1437,58 @@ class Clip(DataProcessor):
             len(point_list),
         )
 
-        # Create the point mask (True where we want data)
-        mask = np.zeros((len(lat_coords), len(lon_coords)), dtype=bool)
-        point_values_valid = np.zeros((len(lat_coords), len(lon_coords)), dtype=bool)
-
-        # Track which points need 3x3 averaging due to NaN at exact location
-        needs_averaging = []
-
-        if multivariable:
-            for lat_idx, lon_idx in unique_indices:
-                point_values_valid[lat_idx, lon_idx] = True
-        else:
-            # Single-variable behavior retains its data-validity fallback.
-            if isinstance(dataset, xr.Dataset):
-                first_var = next(iter(dataset.data_vars))
-                sample_data = dataset[first_var]
-            else:
-                sample_data = dataset
-
-            sample_2d = sample_data
-            for dim in list(sample_2d.dims):
-                if dim not in [lat_dim, lon_dim]:
-                    sample_2d = sample_2d.isel({dim: 0})
-
-            if hasattr(sample_2d.data, "compute"):
-                sample_2d = sample_2d.compute()
-
-            for lat_idx, lon_idx in unique_indices:
-                if np.isnan(sample_2d.values[lat_idx, lon_idx]):
-                    needs_averaging.append((lat_idx, lon_idx))
-                else:
-                    point_values_valid[lat_idx, lon_idx] = True
-
-        for lat_idx, lon_idx in unique_indices:
-            mask[lat_idx, lon_idx] = True
-
-        logger.debug(
-            "%d points have valid data, %d need 3x3 averaging",
-            np.sum(point_values_valid),
-            len(needs_averaging),
-        )
-
-        # For points needing averaging, compute 3x3 neighborhood average
-        # We'll handle this by creating a filled version of the data
         lat_size = len(lat_coords)
         lon_size = len(lon_coords)
 
-        # Create xarray mask for broadcasting
-        mask_da = xr.DataArray(
-            mask,
-            dims=[lat_dim, lon_dim],
-            coords={lat_dim: lat_coords, lon_dim: lon_coords},
-        )
-
-        # Apply the mask - set non-selected cells to NaN
-        masked_data = dataset.where(mask_da)
-
-        # Handle points that need 3x3 averaging
-        if needs_averaging:
-            logger.info(
-                "Computing 3x3 neighborhood averages for %d points",
-                len(needs_averaging),
-            )
-
-            for lat_idx, lon_idx in needs_averaging:
-                # Define 3x3 neighborhood bounds
-                lat_min = max(0, lat_idx - 1)
-                lat_max = min(lat_size, lat_idx + 2)
-                lon_min = max(0, lon_idx - 1)
-                lon_max = min(lon_size, lon_idx + 2)
-
-                # Extract neighborhood
-                neighborhood = dataset.isel(
-                    {lat_dim: slice(lat_min, lat_max), lon_dim: slice(lon_min, lon_max)}
-                )
-
-                # Compute mean of valid cells in neighborhood
-                neighborhood_mean = neighborhood.mean(dim=[lat_dim, lon_dim])
-
-                # Insert the averaged value at the target location
-                # We need to do this for each variable if Dataset
-                if isinstance(masked_data, xr.Dataset):
-                    for var in masked_data.data_vars:
-                        # Create indexer for this specific cell
-                        masked_data[var].loc[
-                            {lat_dim: lat_coords[lat_idx], lon_dim: lon_coords[lon_idx]}
-                        ] = neighborhood_mean[var]
-                else:
-                    masked_data.loc[
-                        {lat_dim: lat_coords[lat_idx], lon_dim: lon_coords[lon_idx]}
-                    ] = neighborhood_mean
-
-        # Clip to bounding box of the selected points (with padding for context)
-        # This makes plotting and analysis more manageable
+        # Clip to bounding box of the selected points. The 1-cell padding keeps
+        # the 3x3 neighbors of every selected cell available for the NaN fill.
         selected_lat_indices = [idx[0] for idx in unique_indices]
         selected_lon_indices = [idx[1] for idx in unique_indices]
-
-        # Add 1-cell padding around bounding box for visualization context
         bbox_padding = 1
         lat_min_idx = max(0, min(selected_lat_indices) - bbox_padding)
         lat_max_idx = min(lat_size - 1, max(selected_lat_indices) + bbox_padding)
         lon_min_idx = max(0, min(selected_lon_indices) - bbox_padding)
         lon_max_idx = min(lon_size - 1, max(selected_lon_indices) + bbox_padding)
-
-        # Clip to bounding box
-        masked_data = masked_data.isel(
+        bbox_data = dataset.isel(
             {
                 lat_dim: slice(lat_min_idx, lat_max_idx + 1),
                 lon_dim: slice(lon_min_idx, lon_max_idx + 1),
             }
         )
+
+        mask = np.zeros((len(lat_coords), len(lon_coords)), dtype=bool)
+        for lat_idx, lon_idx in unique_indices:
+            mask[lat_idx, lon_idx] = True
+        mask = mask[lat_min_idx : lat_max_idx + 1, lon_min_idx : lon_max_idx + 1]
+        mask_da = xr.DataArray(
+            mask,
+            dims=[lat_dim, lon_dim],
+            coords={lat_dim: bbox_data[lat_dim], lon_dim: bbox_data[lon_dim]},
+        )
+
+        # Set non-selected cells to NaN
+        masked_data = bbox_data.where(mask_da)
+
+        if not multivariable:
+            # Single-variable inputs fill selected cells that are NaN in every
+            # sample (e.g. water cells) with the mean of the valid values in
+            # their 3x3 neighborhood. An all-NaN slice (e.g. a warming level
+            # that a simulation does not reach) does not make a cell NaN in
+            # every sample, and stays NaN because its neighbors are NaN too.
+            non_spatial_dims = [
+                d for d in bbox_data.dims if d not in (lat_dim, lon_dim)
+            ]
+            no_data_cells = bbox_data.isnull().all(dim=non_spatial_dims)
+            neighborhood_mean = bbox_data.rolling(
+                {lat_dim: 3, lon_dim: 3}, center=True, min_periods=1
+            ).mean()
+            masked_data = masked_data.fillna(
+                neighborhood_mean.where(no_data_cells).where(mask_da)
+            )
+            logger.debug(
+                "Filling selected cells with no data from 3x3 neighborhood means"
+            )
+
         logger.debug(
             "Clipped to bounding box: %s[%d:%d], %s[%d:%d]",
             lat_dim,

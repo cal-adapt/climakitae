@@ -357,6 +357,16 @@ class TestClipExecuteWithSinglePoint:
             assert _NEW_ATTRS_KEY in context
             assert "Single point clipping" in context[_NEW_ATTRS_KEY]["clip"]
 
+    def test_execute_unreached_first_gwl_keeps_valid_values(self):
+        """Test an all-NaN first GWL slice does not average a valid single point (#833)."""
+        ds = _gwl_point_dataset(unreached_first_gwl=True)
+
+        result = Clip((1.0, 1.0)).execute(ds, {})
+
+        assert result["t2max"].sel(sim="too_hot", warming_level=0.8).isnull().all()
+        assert (result["t2max"].sel(sim="too_hot", warming_level=1.5) == 100.0).all()
+        assert (result["t2max"].sel(sim="complete") == 100.0).all()
+
     def test_execute_single_point_list(self):
         """Test execute with single point and list of datasets - outcome: list of closest gridcells."""
         data_list = [self.sample_dataset, self.sample_dataset]
@@ -1559,6 +1569,31 @@ class TestClipDataToMultiplePointsIntegration:
         assert result.dims["closest_cell"] == 4
 
 
+def _gwl_point_dataset(unreached_first_gwl: bool = False) -> xr.Dataset:
+    """Build (sim, warming_level, time, lat, lon) data for point clipping tests.
+
+    Cells (1, 1) and (3, 3) hold 100 and all other cells hold 10, so any 3x3
+    averaging at those cells is visible. If ``unreached_first_gwl`` is True, the
+    first sim has no data at the first warming level, as the concat outer join
+    produces when a simulation does not reach that warming level.
+    """
+    data = np.full((2, 2, 2, 5, 5), 10.0)
+    data[..., 1, 1] = 100.0
+    data[..., 3, 3] = 100.0
+    if unreached_first_gwl:
+        data[0, 0] = np.nan
+    return xr.Dataset(
+        {"t2max": (("sim", "warming_level", "time", "lat", "lon"), data)},
+        coords={
+            "sim": ["too_hot", "complete"],
+            "warming_level": [0.8, 1.5],
+            "time": [0, 1],
+            "lat": np.arange(5.0),
+            "lon": np.arange(5.0),
+        },
+    )
+
+
 class TestClipDataToPointsAsMask:
     """Test class for _clip_data_to_points_as_mask static method.
 
@@ -1685,19 +1720,30 @@ class TestClipDataToPointsAsMask:
                 lon_min <= lon <= lon_max
             ), f"Point lon {lon} outside range [{lon_min}, {lon_max}]"
 
-    def test_mask_with_nan_fill(self):
-        """Test single-variable mask clipping fills NaN cells from neighbors."""
-        # Point at NaN location (first row)
-        point_at_nan = [(32.0, -119.0)]  # This is at lat=32, which is first row (NaN)
+    def test_execute_water_cell_filled_from_neighbors(self):
+        """Test a point on a cell with no data (water) gets its 3x3 neighborhood mean."""
+        ds = _gwl_point_dataset()
+        ds["t2max"].loc[{"lat": 1.0, "lon": 1.0}] = np.nan
+        ds["t2max"].loc[{"lat": 0.0, "lon": 0.0}] = 50.0
 
-        result = Clip._clip_data_to_points_as_mask(
-            self.dataset_with_nan, point_at_nan, extract_points=False
-        )
+        result = Clip([(1.0, 1.0), (3.0, 3.0)]).execute(ds, {})
 
-        # The result should have data at this location (filled from neighbors)
-        # Or at least not raise an error
-        assert result is not None
-        assert "lat" in result.dims
+        # Neighbors of (1, 1): seven cells of 10 and one cell of 50 -> mean 15
+        assert (result["t2max"].sel(lat=1.0, lon=1.0) == 15.0).all()
+        assert (result["t2max"].sel(lat=3.0, lon=3.0) == 100.0).all()
+
+    def test_execute_unreached_first_gwl_keeps_valid_values(self):
+        """Test an all-NaN first GWL slice does not replace valid point values (#833)."""
+        ds = _gwl_point_dataset(unreached_first_gwl=True)
+        points = [(1.0, 1.0), (3.0, 3.0)]
+
+        result = Clip(points).execute(ds, {})
+
+        for lat, lon in points:
+            cell = result["t2max"].sel(lat=lat, lon=lon)
+            assert cell.sel(sim="too_hot", warming_level=0.8).isnull().all()
+            assert (cell.sel(sim="too_hot", warming_level=1.5) == 100.0).all()
+            assert (cell.sel(sim="complete") == 100.0).all()
 
     def test_extract_points_single(self):
         """Test extract_points=True with single point - outcome: 'points' dimension."""
@@ -2534,6 +2580,18 @@ class TestClipDictToPointSharedSelection:
         assert float(result["b"]["lat"]) == 36.0
         assert float(result["b"]["lon"]) == -118.0
         np.testing.assert_allclose(result["b"]["tas"].values, [8.0, 17.0])
+
+    def test_partial_center_series_keeps_same_cell_for_all_keys(self):
+        """A missing time step must not move any simulation to neighboring cells."""
+        first = self._dataset(np.ones((2, 3, 3)))
+        second = self._dataset(np.ones((2, 3, 3)))
+        first["tas"].loc[dict(lat=35.0, lon=-119.0)] = [20.0, np.nan]
+        second["tas"].loc[dict(lat=35.0, lon=-119.0)] = [30.0, 40.0]
+
+        result = Clip((35.0, -119.0)).execute({"a": first, "b": second}, {})
+
+        np.testing.assert_allclose(result["a"]["tas"], [20.0, np.nan])
+        np.testing.assert_allclose(result["b"]["tas"], [30.0, 40.0])
 
     def test_keys_on_different_grids_select_separately(self):
         """Find a separate selection for a key on a different grid."""
