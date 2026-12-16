@@ -814,10 +814,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#common-derived-variables" class="md-nav__link">
+  <a href="#query-a-registered-derived-variable" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Common Derived Variables
+        Query a registered derived variable
       
     </span>
   </a>
@@ -825,10 +825,38 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#available-functions" class="md-nav__link">
+  <a href="#register-your-own-derived-variable" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Available Functions
+        Register your own derived variable
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Register your own derived variable">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-function-receives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the function receives
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-climakitaetools-functions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use climakitae.tools functions
       
     </span>
   </a>
@@ -1056,6 +1084,34 @@
     
   
     Clip
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../processors/derive_variables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DeriveVariables
   
 
     
@@ -2325,10 +2381,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#common-derived-variables" class="md-nav__link">
+  <a href="#query-a-registered-derived-variable" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Common Derived Variables
+        Query a registered derived variable
       
     </span>
   </a>
@@ -2336,10 +2392,38 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#available-functions" class="md-nav__link">
+  <a href="#register-your-own-derived-variable" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Available Functions
+        Register your own derived variable
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Register your own derived variable">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#what-the-function-receives" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the function receives
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#use-climakitaetools-functions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Use climakitae.tools functions
       
     </span>
   </a>
@@ -2372,42 +2456,124 @@
 
 
 <h1 id="derived-variables-climate-indices">Derived Variables &amp; Climate Indices</h1>
-<p>Compute derived climate metrics from primary variables using the climakitae.tools module.</p>
-<h2 id="common-derived-variables">Common Derived Variables</h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">climakitae.tools.derived_variables</span><span class="w"> </span><span class="kn">import</span> <span class="n">compute_hdd_cdd</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">climakitae.tools.indices</span><span class="w"> </span><span class="kn">import</span> <span class="n">effective_temp</span><span class="p">,</span> <span class="n">noaa_heat_index</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># Fetch base temperature data</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="c1"># Note: convert_units processor ensures correct units for derived variable functions</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">data</span> <span class="o">=</span> <span class="p">(</span><span class="n">cd</span>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="o">.</span><span class="n">variable_id</span><span class="p">(</span><span class="s2">"tasmax"</span><span class="p">)</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="o">.</span><span class="n">table_id</span><span class="p">(</span><span class="s2">"day"</span><span class="p">)</span>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="o">.</span><span class="n">grid_label</span><span class="p">(</span><span class="s2">"d03"</span><span class="p">)</span>
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="o">.</span><span class="n">processes</span><span class="p">({</span>
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>        <span class="s2">"time_slice"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"2030-01-01"</span><span class="p">,</span> <span class="s2">"2060-12-31"</span><span class="p">),</span>
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>        <span class="s2">"clip"</span><span class="p">:</span> <span class="s2">"Los Angeles"</span><span class="p">,</span>
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>        <span class="s2">"convert_units"</span><span class="p">:</span> <span class="s2">"degC"</span>  <span class="c1"># Derived functions expect Celsius</span>
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    <span class="p">})</span>
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    <span class="o">.</span><span class="n">get</span><span class="p">())</span>
-<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>
-<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a><span class="c1"># Compute heating/cooling degree days</span>
-<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a><span class="c1"># Thresholds are in °C for converted data</span>
-<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a><span class="n">hdd</span><span class="p">,</span> <span class="n">cdd</span> <span class="o">=</span> <span class="n">compute_hdd_cdd</span><span class="p">(</span>
-<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    <span class="n">data</span><span class="p">[</span><span class="s2">"tasmax"</span><span class="p">],</span>
-<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>    <span class="n">hdd_threshold</span><span class="o">=</span><span class="mf">18.3</span><span class="p">,</span>  <span class="c1"># °C (standard: ~65°F)</span>
-<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    <span class="n">cdd_threshold</span><span class="o">=</span><span class="mf">18.3</span>   <span class="c1"># °C (standard: ~65°F)</span>
-<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a><span class="p">)</span>
-<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>
-<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a><span class="c1"># Compute effective temperature (energy demand)</span>
-<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a><span class="n">eff_temp</span> <span class="o">=</span> <span class="n">effective_temp</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="s2">"tasmax"</span><span class="p">])</span>
-</code></pre></div>
-<h2 id="available-functions">Available Functions</h2>
+<p>There are two ways to get a derived quantity:</p>
 <ul>
-<li><code>compute_hdd_cdd()</code>: Heating/cooling degree days for building energy modeling</li>
-<li><code>effective_temp()</code>: Exponentially smoothed temperature for demand forecasting</li>
-<li><code>noaa_heat_index()</code>: Heat stress indicator combining temperature and humidity</li>
+<li><strong>Registered derived variables</strong> — request them with <code>variable_id</code>, like a
+  catalog variable. <code>ClimateData</code> retrieves the dependencies, clips them, and
+  calculates the variable in the processing pipeline.</li>
+<li><strong><code>climakitae.tools</code> functions</strong> — call them yourself on data that you
+  already retrieved.</li>
 </ul>
-<p>For complete list, see <a href="../../../api/derived-variables/">Tools → Derived Variables</a></p>
+<h2 id="query-a-registered-derived-variable">Query a registered derived variable</h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">climakitae.new_core.user_interface</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClimateData</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">dtr</span> <span class="o">=</span> <span class="p">(</span><span class="n">ClimateData</span><span class="p">()</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="o">.</span><span class="n">catalog</span><span class="p">(</span><span class="s2">"cadcat"</span><span class="p">)</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="o">.</span><span class="n">activity_id</span><span class="p">(</span><span class="s2">"LOCA2"</span><span class="p">)</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="o">.</span><span class="n">institution_id</span><span class="p">(</span><span class="s2">"UCSD"</span><span class="p">)</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="o">.</span><span class="n">source_id</span><span class="p">(</span><span class="s2">"ACCESS-CM2"</span><span class="p">)</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="o">.</span><span class="n">experiment_id</span><span class="p">(</span><span class="s2">"historical"</span><span class="p">)</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="o">.</span><span class="n">table_id</span><span class="p">(</span><span class="s2">"day"</span><span class="p">)</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="o">.</span><span class="n">grid_label</span><span class="p">(</span><span class="s2">"d03"</span><span class="p">)</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    <span class="o">.</span><span class="n">variable_id</span><span class="p">(</span><span class="s2">"diurnal_temperature_range_loca"</span><span class="p">)</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>    <span class="o">.</span><span class="n">processes</span><span class="p">({</span><span class="s2">"clip"</span><span class="p">:</span> <span class="s2">"Los Angeles"</span><span class="p">})</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="o">.</span><span class="n">get</span><span class="p">())</span>
+</code></pre></div>
+<p>Retrieval opens only the dependencies (<code>tasmax</code> and <code>tasmin</code>). <code>clip</code> subsets
+them first, then the internal
+<a href="../../processors/derive_variables/"><code>derive_variables</code></a> processor calculates
+<code>diurnal_temperature_range_loca</code> on the clipped data. The dependencies are not
+in the result. Derived variables can also be mixed with catalog variables in a
+<a href="../multi-variable-queries/">multi-variable query</a>.</p>
+<p>List the registered derived variables and their dependencies:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">ClimateData</span><span class="p">()</span><span class="o">.</span><span class="n">show_derived_variables</span><span class="p">()</span>
+</code></pre></div>
+<h2 id="register-your-own-derived-variable">Register your own derived variable</h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">climakitae.new_core.derived_variables</span><span class="w"> </span><span class="kn">import</span> <span class="n">register_user_function</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="k">def</span><span class="w"> </span><span class="nf">calc_temp_range</span><span class="p">(</span><span class="n">ds</span><span class="p">):</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>    <span class="n">ds</span><span class="p">[</span><span class="s2">"temp_range"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ds</span><span class="o">.</span><span class="n">tasmax</span> <span class="o">-</span> <span class="n">ds</span><span class="o">.</span><span class="n">tasmin</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="n">ds</span><span class="p">[</span><span class="s2">"temp_range"</span><span class="p">]</span><span class="o">.</span><span class="n">attrs</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"units"</span><span class="p">:</span> <span class="s2">"K"</span><span class="p">,</span> <span class="s2">"long_name"</span><span class="p">:</span> <span class="s2">"Daily Temperature Range"</span><span class="p">}</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="k">return</span> <span class="n">ds</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="n">register_user_function</span><span class="p">(</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">"temp_range"</span><span class="p">,</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a>    <span class="n">depends_on</span><span class="o">=</span><span class="p">[</span><span class="s2">"tasmax"</span><span class="p">,</span> <span class="s2">"tasmin"</span><span class="p">],</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a>    <span class="n">func</span><span class="o">=</span><span class="n">calc_temp_range</span><span class="p">,</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a>    <span class="n">units</span><span class="o">=</span><span class="s2">"K"</span><span class="p">,</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="p">)</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="n">data</span> <span class="o">=</span> <span class="p">(</span><span class="n">ClimateData</span><span class="p">()</span>
+<a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a>    <span class="o">.</span><span class="n">catalog</span><span class="p">(</span><span class="s2">"cadcat"</span><span class="p">)</span>
+<a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a>    <span class="o">.</span><span class="n">activity_id</span><span class="p">(</span><span class="s2">"LOCA2"</span><span class="p">)</span>
+<a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a>    <span class="o">.</span><span class="n">table_id</span><span class="p">(</span><span class="s2">"day"</span><span class="p">)</span>
+<a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a>    <span class="o">.</span><span class="n">grid_label</span><span class="p">(</span><span class="s2">"d03"</span><span class="p">)</span>
+<a id="__codelineno-2-20" name="__codelineno-2-20" href="#__codelineno-2-20"></a>    <span class="o">.</span><span class="n">variable_id</span><span class="p">(</span><span class="s2">"temp_range"</span><span class="p">)</span>
+<a id="__codelineno-2-21" name="__codelineno-2-21" href="#__codelineno-2-21"></a>    <span class="o">.</span><span class="n">processes</span><span class="p">({</span><span class="s2">"clip"</span><span class="p">:</span> <span class="s2">"Los Angeles"</span><span class="p">})</span>
+<a id="__codelineno-2-22" name="__codelineno-2-22" href="#__codelineno-2-22"></a>    <span class="o">.</span><span class="n">get</span><span class="p">())</span>
+</code></pre></div>
+<p><code>ClimateData.derived_variable(name, depends_on, func, ...)</code> registers the
+function and sets <code>variable_id</code> in one call.</p>
+<p>The function must follow these rules:</p>
+<ul>
+<li>It receives an <code>xr.Dataset</code> that contains the <code>depends_on</code> fields, and
+  returns a Dataset that contains a variable with the registered name. If the
+  name is missing, the query fails.</li>
+<li>Only new variables are kept. Changes to the input fields are ignored.</li>
+<li>By default the dependencies are removed from the result. Pass
+  <code>drop_dependencies=False</code> to <code>register_user_function</code> to keep them; they
+  follow the requested variables.</li>
+</ul>
+<h3 id="what-the-function-receives">What the function receives</h3>
+<p>The function runs at priority 3, after <code>clip</code> and before the other
+processors. Thus:</p>
+<ul>
+<li><strong>Clipped grid only.</strong> A function that uses nearby cells, for example a
+  spatial gradient, sees only the clipped extent.</li>
+<li><strong>Native catalog units.</strong> <code>convert_units</code> runs later. Convert units inside
+  the function if it needs specific units.</li>
+<li><strong>Full time series.</strong> <code>warming_level</code> and <code>time_slice</code> run later, so time
+  shifts such as <code>shift(time=...)</code> have the complete record.</li>
+<li><strong>One simulation at a time.</strong> <code>concat</code> runs later.</li>
+<li><strong>Point clips use one common cell.</strong> If the dependencies include two or more
+  fields, a point clip uses the nearest grid cell for all of them, with no
+  search for valid neighbor cells. If that cell is NaN, the derived output is
+  NaN. See <a href="../../processors/clip/#multi-variable-point-selection">Clip</a>.</li>
+</ul>
+<h2 id="use-climakitaetools-functions">Use <code>climakitae.tools</code> functions</h2>
+<p>These functions operate on data that you already retrieved.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">climakitae.new_core.user_interface</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClimateData</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">climakitae.tools.derived_variables</span><span class="w"> </span><span class="kn">import</span> <span class="n">compute_hdd_cdd</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">climakitae.tools.indices</span><span class="w"> </span><span class="kn">import</span> <span class="n">effective_temp</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">data</span> <span class="o">=</span> <span class="p">(</span><span class="n">ClimateData</span><span class="p">()</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="o">.</span><span class="n">catalog</span><span class="p">(</span><span class="s2">"cadcat"</span><span class="p">)</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="o">.</span><span class="n">activity_id</span><span class="p">(</span><span class="s2">"WRF"</span><span class="p">)</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="o">.</span><span class="n">institution_id</span><span class="p">(</span><span class="s2">"UCLA"</span><span class="p">)</span>
+<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>    <span class="o">.</span><span class="n">table_id</span><span class="p">(</span><span class="s2">"day"</span><span class="p">)</span>
+<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>    <span class="o">.</span><span class="n">grid_label</span><span class="p">(</span><span class="s2">"d03"</span><span class="p">)</span>
+<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>    <span class="o">.</span><span class="n">variable_id</span><span class="p">(</span><span class="s2">"t2"</span><span class="p">)</span>
+<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>    <span class="o">.</span><span class="n">processes</span><span class="p">({</span>
+<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>        <span class="s2">"time_slice"</span><span class="p">:</span> <span class="p">(</span><span class="s2">"2030-01-01"</span><span class="p">,</span> <span class="s2">"2060-12-31"</span><span class="p">),</span>
+<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>        <span class="s2">"clip"</span><span class="p">:</span> <span class="s2">"Los Angeles"</span><span class="p">,</span>
+<a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a>        <span class="s2">"convert_units"</span><span class="p">:</span> <span class="s2">"degF"</span><span class="p">,</span>  <span class="c1"># compute_hdd_cdd thresholds are in degF</span>
+<a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a>    <span class="p">})</span>
+<a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>    <span class="o">.</span><span class="n">get</span><span class="p">())</span>
+<a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a>
+<a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="c1"># compute_hdd_cdd requires a DataArray named "t2"</span>
+<a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a><span class="n">hdd</span><span class="p">,</span> <span class="n">cdd</span> <span class="o">=</span> <span class="n">compute_hdd_cdd</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="s2">"t2"</span><span class="p">],</span> <span class="n">hdd_threshold</span><span class="o">=</span><span class="mi">65</span><span class="p">,</span> <span class="n">cdd_threshold</span><span class="o">=</span><span class="mi">65</span><span class="p">)</span>
+<a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a>
+<a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a><span class="c1"># Exponentially smoothed temperature for energy demand</span>
+<a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="n">eff_temp</span> <span class="o">=</span> <span class="n">effective_temp</span><span class="p">(</span><span class="n">data</span><span class="p">[</span><span class="s2">"t2"</span><span class="p">])</span>
+</code></pre></div>
+<p>Available functions include:</p>
+<ul>
+<li><code>climakitae.tools.derived_variables.compute_hdd_cdd()</code>: heating and cooling degree days (thresholds in degF)</li>
+<li><code>climakitae.tools.indices.effective_temp()</code>: exponentially smoothed temperature for demand forecasting</li>
+<li><code>climakitae.tools.indices.noaa_heat_index()</code>: heat index from temperature (degF) and relative humidity (%)</li>
+</ul>
+<p>For the full list, see <a href="../../../api/tools/">Tools</a>. For the registry of
+derived variables, see <a href="../../../api/derived-variables/">Derived Variables Module</a>.</p>
 <hr />
 
 

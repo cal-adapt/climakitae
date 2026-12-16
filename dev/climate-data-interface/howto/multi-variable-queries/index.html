@@ -1170,6 +1170,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../processors/derive_variables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DeriveVariables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../processors/export/" class="md-nav__link">
         
   
@@ -2639,7 +2667,9 @@ found in station assets, not intake catalog search columns. For example,
 station <code>ASOSAWOS_72019300117</code> has fields <code>tas</code> and <code>pr</code>.</p>
 <p>Registered derived variables can be mixed with native variables where that
 derived calculation is supported. Dependencies are retrieved as needed but
-are omitted from the result unless you requested them. Each derived function
+are omitted from the result unless you requested them, or the function was
+registered with <code>drop_dependencies=False</code>. Derived variables are calculated
+after <code>clip</code>, on the clipped data only. Each derived function
 must produce its registered output name; otherwise the whole request fails
 with a naming diagnostic. HDP does not support derived variables.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">wind_and_precip</span> <span class="o">=</span> <span class="p">(</span>

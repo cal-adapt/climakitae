@@ -16,7 +16,7 @@
         <link rel="prev" href="../warming_level/">
       
       
-        <link rel="next" href="../export/">
+        <link rel="next" href="../derive_variables/">
       
       
         
@@ -1474,6 +1474,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../derive_variables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DeriveVariables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -3192,7 +3220,7 @@
 
 
 <h1 id="processor-clip">Processor: Clip</h1>
-<p><strong>Registry key:</strong> <code>clip</code> &nbsp;|&nbsp; <strong>Priority:</strong> 65 &nbsp;|&nbsp; <strong>Category:</strong> Spatial Processing</p>
+<p><strong>Registry key:</strong> <code>clip</code> &nbsp;|&nbsp; <strong>Priority:</strong> 2 &nbsp;|&nbsp; <strong>Category:</strong> Spatial Processing</p>
 <p>Subset climate data to specific geographic regions, points, or boundaries. Extract data for counties, watersheds, weather stations, or custom lat/lon coordinates with automatic nearest-gridcell location and coordinate system handling.</p>
 <h2 id="algorithm">Algorithm</h2>
 <pre class="mermaid"><code>flowchart TD
@@ -3232,12 +3260,20 @@ consultation purposes; they are not legal or ownership boundaries.</p>
 </code></pre></div></p>
 <h3 id="mode-3-single-point-closest-valid-gridcell">Mode 3: Single Point (Closest Valid Gridcell)</h3>
 <p>Extract data for a single geographic point. The processor first selects the geographically closest gridcell; if that cell is all-NaN (common in WRF data near coastlines/mountains/masked regions) it falls back to a <strong>3×3 index-space neighborhood</strong> around the nearest cell and returns the <strong>mean of the valid (non-NaN) cells in that neighborhood</strong>.</p>
-<p>For multi-variable queries, point selection instead uses one common geographic
-cell for every requested field. Selection is independent of field values and
+<p>For a Dataset with two or more measurement fields, point selection instead
+uses one common geographic cell for every field. This includes multi-variable
+queries and the dependency fields of a derived variable (for example <code>tasmax</code>
+and <code>tasmin</code> for <code>diurnal_temperature_range_loca</code>), because <code>clip</code> runs before
+<code>derive_variables</code>. Selection is independent of field values and
 request order: a missing measurement does not move the cell or trigger
 neighbor averaging. An applicable explicit spatial mask is still honored.
-Single-variable queries keep the behavior described above.</p>
-<p><strong>Algorithm (<code>_clip_data_to_point</code>, line 665):</strong></p>
+Datasets with one measurement field keep the behavior described above.</p>
+<p><code>clip</code> runs before <code>concat</code>, so it receives one dataset per simulation. For
+single-variable data, the processor finds the point cells once for each
+spatial grid and uses the same cells for every simulation on that grid
+(<code>_clip_dict_to_point</code>). The first simulation on each grid decides whether
+the nearest cell is valid.</p>
+<p><strong>Algorithm (<code>_clip_data_to_point</code>, single measurement field):</strong></p>
 <ol>
 <li>Call <code>get_closest_gridcell(dataset, lat, lon)</code> and check if it has valid data on a sample slice.</li>
 <li>If valid, return that cell.</li>
@@ -3284,13 +3320,14 @@ Single-variable queries keep the behavior described above.</p>
 </code></pre></div></p>
 <h2 id="spatial-processing-details">Spatial Processing Details</h2>
 <h3 id="multi-variable-point-selection">Multi-variable Point Selection</h3>
-<p>Multi-variable single- and multi-point queries share the same common-cell
-policy. All requested variables use the selected cell, and existing NaN
+<p>Single- and multi-point clips of a Dataset with two or more measurement
+fields (a multi-variable query, or the dependency fields of a derived
+variable) share the same common-cell policy. All fields use the selected cell, and existing NaN
 measurements remain NaN. The processor does not compute measurement arrays to
 choose among cells.</p>
 <h3 id="coordinate-system-handling">Coordinate System Handling</h3>
 <ul>
-<li><strong>Data CRS detection</strong> (<code>_clip_data_with_geom</code>, line 595): if <code>data.rio.crs</code> is unset, the processor detects WRF data by the presence of a <code>Lambert_Conformal</code> coordinate and writes the CRS from <code>spatial_ref</code> or CF-convention attributes; otherwise it assumes EPSG:4326 (LOCA2 lat/lon).</li>
+<li><strong>Data CRS detection</strong> (<code>_clip_data_with_geom</code>): if <code>data.rio.crs</code> is unset, the processor detects WRF data by the presence of a <code>Lambert_Conformal</code> coordinate and writes the CRS from <code>spatial_ref</code> or CF-convention attributes; otherwise it assumes EPSG:4326 (LOCA2 lat/lon).</li>
 <li><strong>Boundary CRS</strong>: boundaries are assumed to be EPSG:4326 (a warning is logged if no CRS is set).</li>
 <li><strong>Reprojection direction</strong>: when <code>data.rio.crs != gdf.crs</code>, the <strong>GeoDataFrame is reprojected to the data's CRS</strong> — the data stays in its native projection (i.e., WRF output remains in Lambert Conformal).</li>
 </ul>
@@ -3307,7 +3344,7 @@ choose among cells.</p>
 <p>When <code>persist=True</code> (constructor arg or <code>persist</code> key in dict input), the processor calls <code>.compute()</code> on the result before returning. This collapses the Dask task graph and is recommended for large multi-point clipping followed by 1-in-X analysis or other graph-heavy operations.</p>
 <h3 id="boundary-catalog-access">Boundary Catalog Access</h3>
 <ul>
-<li>Boundaries loaded lazily via <code>_get_boundary_geometry</code> (line 1443) / <code>_get_multi_boundary_geometry</code> (line 1683).</li>
+<li>Boundaries loaded lazily via <code>_get_boundary_geometry</code> / <code>_get_multi_boundary_geometry</code>.</li>
 <li>Sourced from S3 intake-esm catalog and cached for the process lifetime.</li>
 </ul>
 <h2 id="parameters">Parameters</h2>
@@ -3363,7 +3400,7 @@ choose among cells.</p>
 <tr>
 <td><code>execute</code></td>
 <td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3Aexecute+path%3Aclip.py&amp;type=code">View on Github</a></td>
-<td>Two-phase: parse value → geom (line 303), then dispatch over result type (line 386); optional <code>.compute()</code> if <code>persist</code></td>
+<td>Two-phase: parse value → geom, then dispatch over result type; optional <code>.compute()</code> if <code>persist</code></td>
 </tr>
 <tr>
 <td><code>update_context</code></td>
@@ -3570,14 +3607,14 @@ choose among cells.</p>
 <h3 id="geometry-loading">Geometry Loading</h3>
 <p>Clip resolves <code>self.value</code> to a geometry (or to a point-mode flag) in this order:</p>
 <ol>
-<li><strong>String</strong> → station id (<code>is_station_identifier</code>, line 305) → file path (<code>os.path.exists</code>, line 318) → boundary key (<code>_get_boundary_geometry</code>, line 320).</li>
-<li><strong>List</strong> → all-station list (line 324) → lat/lon tuples (<code>is_multi_point</code>, line 340) → separated boundaries (line 343) → union of boundaries (<code>_get_multi_boundary_geometry</code>, line 345).</li>
-<li><strong>Tuple</strong> → single <code>(lat, lon)</code> (line 347) or bbox <code>((lat_min, lat_max), (lon_min, lon_max))</code> (line 355, builds <code>shapely.box</code> in EPSG:4326).</li>
+<li><strong>String</strong> → station id (<code>is_station_identifier</code>) → file path (<code>os.path.exists</code>) → boundary key (<code>_get_boundary_geometry</code>).</li>
+<li><strong>List</strong> → all-station list → lat/lon tuples (<code>is_multi_point</code>) → separated boundaries → union of boundaries (<code>_get_multi_boundary_geometry</code>).</li>
+<li><strong>Tuple</strong> → single <code>(lat, lon)</code> or bbox <code>((lat_min, lat_max), (lon_min, lon_max))</code> (builds <code>shapely.box</code> in EPSG:4326).</li>
 </ol>
 <h3 id="result-dispatch">Result Dispatch</h3>
-<p>The second <code>match</code> (line 386) routes the input data:</p>
+<p>The second <code>match</code> in <code>execute</code> routes the input data:</p>
 <ul>
-<li><strong>dict</strong>: per-key clip; mode flag selects the clipper.</li>
+<li><strong>dict</strong>: per-key clip; mode flag selects the clipper. <code>clip</code> runs before <code>concat</code>, so a gridded query usually arrives here as one dataset per simulation. A single point uses <code>_clip_dict_to_point</code>, which finds the cells once for each spatial grid and uses them for every key on that grid.</li>
 <li><strong>Dataset / DataArray</strong>: single clip via the matching mode’s clipper.</li>
 <li><strong>list / tuple</strong>: per-item clip, container type preserved; <code>None</code> results filtered out for point modes.</li>
 </ul>

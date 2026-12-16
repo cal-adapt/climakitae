@@ -1007,6 +1007,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../derive_variables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DeriveVariables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../export/" class="md-nav__link">
         
   
@@ -2645,7 +2673,7 @@ these checks. See the <a href="https://github.com/cal-adapt/climakitae/blob/main
 <li>Input must be a collection (dict or iterable) of datasets/dataarrays. A single Dataset/DataArray is returned unchanged.</li>
 <li>For the gridded path, each input dataset is expected to carry a <code>source_id</code> attribute, which becomes its label along the new dimension.</li>
 <li>The HDP path uses a simpler concatenation that does not perform per-source attribute extraction.</li>
-<li>Runs at priority <strong>50</strong> — after early refinement (filter, leap days, units, warming level) and before spatial clipping and time slicing, so the merged ensemble flows through the rest of the pipeline as a single object.</li>
+<li>Runs at priority <strong>50</strong> — after early refinement (filter, leap days, <code>clip</code>, <code>derive_variables</code>, units, warming level) and before bias adjustment and time slicing, so the merged ensemble flows through the rest of the pipeline as a single object. <code>clip</code> therefore runs on each simulation before concatenation.</li>
 </ul>
 <h2 id="see-also">See also</h2>
 <ul>

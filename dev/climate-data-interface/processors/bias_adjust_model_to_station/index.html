@@ -1007,6 +1007,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../derive_variables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DeriveVariables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../export/" class="md-nav__link">
         
   
@@ -2541,6 +2569,7 @@
 <li><strong>Time coverage</strong>: Input must overlap the requested historical training period (default 1980–2014). HDP station coverage varies widely by station, from a few years to multiple decades.</li>
 <li><strong>Multiple networks</strong>: Requested stations may span multiple HDP networks in a single call.</li>
 <li><strong>Calendar</strong>: All inputs are converted to a <code>noleap</code> calendar internally for consistency.</li>
+<li><strong>Clipping</strong>: Do not combine <code>clip</code> with this processor. <code>clip</code> (priority 2) runs first and removes the grid that this processor needs to select the closest grid cell to each station. Validation rejects a query that requests both processors. This processor already subsets the data to the station locations.</li>
 </ul>
 <h2 id="example">Example</h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">climakitae</span><span class="w"> </span><span class="kn">import</span> <span class="n">ClimateData</span>

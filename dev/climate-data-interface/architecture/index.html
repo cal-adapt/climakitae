@@ -1507,6 +1507,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../processors/derive_variables/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DeriveVariables
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../processors/export/" class="md-nav__link">
         
   
@@ -3305,7 +3333,7 @@ the ClimateData interface, start with <a href="../concepts/">Core Concepts</a> o
 <hr />
 <h2 id="core-components">Core Components</h2>
 <h3 id="1-climatedata-user-interface">1. ClimateData (User Interface)</h3>
-<p><strong>File</strong>: <code>climakitae/new_core/user_interface.py</code> (~1200 lines)</p>
+<p><strong>File</strong>: <code>climakitae/new_core/user_interface.py</code> (~1700 lines)</p>
 <p><strong>Responsibility</strong>: Fluent API entry point for users. All setter methods chain and return <code>self</code>.</p>
 <p><strong>Key Methods</strong>:
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="n">cd</span> <span class="o">=</span> <span class="n">ClimateData</span><span class="p">(</span><span class="n">verbosity</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
@@ -3398,7 +3426,7 @@ the ClimateData interface, start with <a href="../concepts/">Core Concepts</a> o
 </code></pre></div></p>
 <hr />
 <h3 id="data-access-layer">4. DataCatalog (Data Access Layer)</h3>
-<p><strong>File</strong>: <code>climakitae/new_core/data_access/data_access.py</code> (~620 lines)</p>
+<p><strong>File</strong>: <code>climakitae/new_core/data_access/data_access.py</code> (~1150 lines)</p>
 <p><strong>Responsibility</strong>: Thread-safe singleton managing all catalog connections.</p>
 <p><strong>Key Properties</strong>:
 <div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">catalog</span> <span class="o">=</span> <span class="n">DataCatalog</span><span class="p">()</span>
@@ -3442,7 +3470,7 @@ the ClimateData interface, start with <a href="../concepts/">Core Concepts</a> o
 </ul>
 <hr />
 <h3 id="5-parametervalidator-registry-pattern">5. ParameterValidator (Registry Pattern)</h3>
-<p><strong>File</strong>: <code>climakitae/new_core/param_validation/abc_param_validation.py</code> (~550 lines)</p>
+<p><strong>File</strong>: <code>climakitae/new_core/param_validation/abc_param_validation.py</code> (~750 lines)</p>
 <p><strong>Responsibility</strong>: Validate and normalize query parameters.</p>
 <p><strong>Two Registry Types</strong>:</p>
 <h4 id="catalog-validators">Catalog Validators</h4>
@@ -3478,10 +3506,12 @@ the ClimateData interface, start with <a href="../concepts/">Core Concepts</a> o
 <a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="n">matches</span> <span class="o">=</span> <span class="n">validator</span><span class="o">.</span><span class="n">find_catalog_entries</span><span class="p">({</span><span class="s2">"variable_id"</span><span class="p">:</span> <span class="s2">"t2max"</span><span class="p">})</span>
 <a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a>
 <a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="c1"># Get default processors for this query</span>
-<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="n">processors</span> <span class="o">=</span> <span class="n">validator</span><span class="o">.</span><span class="n">get_default_processors</span><span class="p">(</span><span class="n">query</span><span class="p">)</span>
-<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a>
-<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a><span class="c1"># Suggest alternatives for typos</span>
-<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a><span class="n">suggestions</span> <span class="o">=</span> <span class="n">validator</span><span class="o">.</span><span class="n">_get_closest_options</span><span class="p">(</span><span class="s2">"tasxxx"</span><span class="p">,</span> <span class="s2">"variable_id"</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+<a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="c1"># (always update_attributes; derive_variables when variable_id names a</span>
+<a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a><span class="c1"># registered derived variable; catalog validators add their own defaults)</span>
+<a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a><span class="n">processors</span> <span class="o">=</span> <span class="n">validator</span><span class="o">.</span><span class="n">get_default_processors</span><span class="p">(</span><span class="n">query</span><span class="p">)</span>
+<a id="__codelineno-10-11" name="__codelineno-10-11" href="#__codelineno-10-11"></a>
+<a id="__codelineno-10-12" name="__codelineno-10-12" href="#__codelineno-10-12"></a><span class="c1"># Suggest alternatives for typos</span>
+<a id="__codelineno-10-13" name="__codelineno-10-13" href="#__codelineno-10-13"></a><span class="n">suggestions</span> <span class="o">=</span> <span class="n">validator</span><span class="o">.</span><span class="n">_get_closest_options</span><span class="p">(</span><span class="s2">"tasxxx"</span><span class="p">,</span> <span class="s2">"variable_id"</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
 </code></pre></div></p>
 <hr />
 <h3 id="6-dataprocessor-registry-pattern">6. DataProcessor (Registry Pattern)</h3>
@@ -3512,13 +3542,14 @@ the ClimateData interface, start with <a href="../concepts/">Core Concepts</a> o
 </code></pre></div>
 <p><strong>Priority guidelines (real values used by the shipped processors):</strong></p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>0–10     : Pre-processing (filter_unadjusted_models=0, drop_leap_days=1,
-<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>          convert_units=5, warming_level=10) — catalog refinement &amp; GWL subset
-<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>50–70    : Combination + adjustment + spatial
-<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>          (concat=50, bias_adjust_model_to_station=60, clip=65,
-<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>           convert_to_local_time=70)
-<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>150–7500 : Temporal subsetting &amp; metric computation
-<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>          (time_slice=150, metric_calc=7500)
-<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>9998–9999: Finalization (update_attributes=9998, export=9999)
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>          clip=2, derive_variables=3, convert_units=5, warming_level=10)
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>          — catalog refinement, spatial subset, derived variables &amp; GWL subset
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>50–70    : Combination + adjustment
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a>          (concat=50, bias_adjust_model_to_station=60,
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a>           convert_to_local_time=70)
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>150–7500 : Temporal subsetting &amp; metric computation
+<a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a>          (time_slice=150, metric_calc=7500)
+<a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a>9998–9999: Finalization (update_attributes=9998, export=9999)
 </code></pre></div>
 <p>When registering a custom processor, pick a priority that puts it in the
 phase that matches its intent. See the <a href="../processors/">Processors index</a>
@@ -3683,7 +3714,7 @@ for the full registry.</p>
 <h3 id="registry-pattern">2. Registry + Decorator Pattern</h3>
 <p>Components register at import time using decorators:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="c1"># Processor registration</span>
-<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="nd">@register_processor</span><span class="p">(</span><span class="s2">"clip"</span><span class="p">,</span> <span class="n">priority</span><span class="o">=</span><span class="mi">65</span><span class="p">)</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="nd">@register_processor</span><span class="p">(</span><span class="s2">"clip"</span><span class="p">,</span> <span class="n">priority</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
 <a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="k">class</span><span class="w"> </span><span class="nc">Clip</span><span class="p">(</span><span class="n">DataProcessor</span><span class="p">):</span>
 <a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a>    <span class="o">...</span>
 <a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>
