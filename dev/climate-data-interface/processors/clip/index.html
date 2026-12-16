@@ -3272,7 +3272,8 @@ Datasets with one measurement field keep the behavior described above.</p>
 single-variable data, the processor finds the point cells once for each
 spatial grid and uses the same cells for every simulation on that grid
 (<code>_clip_dict_to_point</code>). The first simulation on each grid decides whether
-the nearest cell is valid.</p>
+the nearest cell is valid. If one sample is missing, the processor checks
+the full series for that cell. It uses neighbors only if every sample is missing.</p>
 <p><strong>Algorithm (<code>_clip_data_to_point</code>, single measurement field):</strong></p>
 <ol>
 <li>Call <code>get_closest_gridcell(dataset, lat, lon)</code> and check if it has valid data on a sample slice.</li>
