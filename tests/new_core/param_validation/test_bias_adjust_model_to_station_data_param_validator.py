@@ -170,6 +170,24 @@ class TestValidateBiasAdjustStationDataParam:
         result = validate_bias_adjustment_station_data_param(value, query=None)
         assert result is False
 
+    @patch(
+        "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._validate_stations"
+    )
+    def test_clip_in_query_rejected(self, mock_validate_stations, valid_query):
+        """Test that clip with bias adjustment is rejected before station lookup."""
+        value = {"stations": ["KSAC"]}
+        query = {
+            **valid_query,
+            "processes": {
+                "clip": (38.5068, -121.4950),
+                "bias_adjust_model_to_station": value,
+            },
+        }
+        with pytest.warns(UserWarning, match="cannot be combined with 'clip'"):
+            result = validate_bias_adjustment_station_data_param(value, query=query)
+        assert result is False
+        mock_validate_stations.assert_not_called()
+
 
 class TestValidateStations:
     """Test class for _validate_stations function."""

@@ -50,6 +50,7 @@ The processor takes a **dict**:
 - **Time coverage**: Input must overlap the requested historical training period (default 1980–2014). HDP station coverage varies widely by station, from a few years to multiple decades.
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
+- **Clipping**: Do not combine `clip` with this processor. `clip` (priority 2) runs first and removes the grid that this processor needs to select the closest grid cell to each station. Validation rejects a query that requests both processors. This processor already subsets the data to the station locations.
 
 ## Example
 
