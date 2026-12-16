@@ -96,7 +96,7 @@ class TestValidateBiasAdjustStationDataParam:
         value = {
             "stations": ["ASOSAWOS_72483023225"],
             "historical_slice": (1990, 2010),
-            "window": 90,
+            "window": 2160,
             "nquantiles": 20,
             "group": "time.dayofyear",
             "kind": "+",
@@ -143,7 +143,7 @@ class TestValidateBiasAdjustStationDataParam:
 
     def test_missing_required_stations_key(self, valid_query):
         """Test validation with missing 'stations' key."""
-        value = {"window": 90}
+        value = {"window": 2160}
         with pytest.warns(UserWarning, match="Missing required parameter"):
             result = validate_bias_adjustment_station_data_param(
                 value, query=valid_query
@@ -169,6 +169,24 @@ class TestValidateBiasAdjustStationDataParam:
         value = {"stations": ["KSAC"]}
         result = validate_bias_adjustment_station_data_param(value, query=None)
         assert result is False
+
+    @patch(
+        "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._validate_stations"
+    )
+    def test_clip_in_query_rejected(self, mock_validate_stations, valid_query):
+        """Test that clip with bias adjustment is rejected before station lookup."""
+        value = {"stations": ["KSAC"]}
+        query = {
+            **valid_query,
+            "processes": {
+                "clip": (38.5068, -121.4950),
+                "bias_adjust_model_to_station": value,
+            },
+        }
+        with pytest.warns(UserWarning, match="cannot be combined with 'clip'"):
+            result = validate_bias_adjustment_station_data_param(value, query=query)
+        assert result is False
+        mock_validate_stations.assert_not_called()
 
 
 class TestValidateStations:
@@ -442,7 +460,7 @@ class TestValidateWindow:
 
     @pytest.mark.parametrize(
         "window",
-        [1, 30, 90, 180, 365],
+        [1, 720, 2160, 4320, 8760],
         ids=["minimum", "typical_30", "typical_90", "half_year", "maximum"],
     )
     def test_valid_windows(self, window):
@@ -457,7 +475,7 @@ class TestValidateWindow:
             ("90", "must be an integer"),
             (0, "must be positive"),
             (-30, "must be positive"),
-            (400, "exceeds one year"),
+            (9000, "exceeds one year"),
         ],
         ids=["float", "string", "zero", "negative", "too_large"],
     )
@@ -628,6 +646,17 @@ class TestValidateVariableCompatibility:
             UserWarning, match="only supports temperature or dewpoint variables"
         ):
             result = _validate_variable_compatibility(query)
+        assert result is False
+
+    @pytest.mark.parametrize(
+        "variable_id",
+        [["t2", "dew_point"], ("t2", "dew_point")],
+        ids=["list", "tuple"],
+    )
+    def test_multi_variable_query_is_rejected(self, variable_id):
+        """Test station bias adjustment rejects multiple supported variables."""
+        with pytest.warns(UserWarning, match="does not support multi-variable"):
+            result = _validate_variable_compatibility({"variable_id": variable_id})
         assert result is False
 
 
