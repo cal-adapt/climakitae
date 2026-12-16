@@ -44,7 +44,8 @@ Examples
 
 import logging
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Type
+from itertools import product
+from typing import Any, Callable, Dict, Optional, Tuple, Type
 
 import pandas as pd
 
@@ -260,9 +261,6 @@ class ParameterValidator(ABC):
     # (activity_id, experiment_id). Optional table_id and source_id elements
     # override the period for that table or model.
     available_dates: Dict[Tuple[str, ...], Tuple[str, str]] = {}
-
-    # Tables stamped on the first day of each period
-    _PERIOD_START_TABLES = {"mon": "M", "yrmax": "Y"}
 
     @abstractmethod
     def is_valid_query(self, query: Dict[str, Any]) -> Dict[str, Any] | None:
@@ -787,77 +785,19 @@ class ParameterValidator(ABC):
             return None
         if start > end:
             return None
-        return start, end
-
-    @staticmethod
-    def _check_dates_overlap(
-        start: pd.Timestamp,
-        end: pd.Timestamp,
-        avail_start: pd.Timestamp,
-        avail_end: pd.Timestamp,
-        label: str,
-        available: str,
-    ) -> bool:
-        """Check a requested time slice against an available period.
-
-        Fails when the slice falls entirely outside the available period and
-        warns when it only partially overlaps.
-
-        Parameters
-        ----------
-        start, end : pd.Timestamp
-            The requested time slice.
-        avail_start, avail_end : pd.Timestamp
-            The available period.
-        label : str
-            What the period describes, e.g. "WRF historical in 'cadcat'".
-        available : str
-            Human-readable available period, e.g. "1980-2014".
-
-        Returns
-        -------
-        bool
-            False if the slice does not overlap the available period.
-        """
-        start, end = start.normalize(), end.normalize()
-        avail_start, avail_end = avail_start.normalize(), avail_end.normalize()
-        requested = f"{start.date()} to {end.date()}"
-
-        if start > avail_end or end < avail_start:
-            logger.warning(
-                "Time slice (%s) is outside the data available for %s, which "
-                "covers %s. Please choose a time slice within the available range.",
-                requested,
-                label,
-                available,
-            )
-            return False
-
-        if start < avail_start or end > avail_end:
-            logger.warning(
-                "Time slice (%s) extends beyond the data available for %s (%s). "
-                "Only the overlapping period will be returned.",
-                requested,
-                label,
-                available,
-            )
-        return True
-
-    def _last_timestamp(self, last: str, table_id: str) -> str:
-        """Return the last timestamp in ``table_id`` for data covering up to ``last``."""
-        freq = self._PERIOD_START_TABLES.get(table_id)
-        if freq is None:
-            return last
-        return pd.Period(last, freq=freq).start_time.strftime("%Y-%m-%d")
+        # Year bounds end at 23:59:59; compare whole days
+        return start.normalize(), end.normalize()
 
     def _check_time_slice_available(
         self, query: Dict[str, Any], catalog_name: str
     ) -> bool:
         """Check the requested time_slice against ``available_dates``.
 
-        Uses the most specific matching entry. Without a source_id, model
-        overrides count towards the period. With several experiments, their combined period is used.
-        Skipped when the query does not resolve to a known period.
+        For each requested table and model, the most specific entry is used.
+        An unspecified table_id or source_id counts every matching entry, and
+        several experiments use their combined period. Fails when the slice
+        falls entirely outside the period and warns when it only partially
+        overlaps. Skipped when the query does not resolve to a known period.
 
         Parameters
         ----------
@@ -874,6 +814,7 @@ class ParameterValidator(ABC):
         dates = self._get_time_slice_dates(query)
         if dates is None or not self.available_dates:
             return True
+        start, end = dates
 
         activity_id = query.get("activity_id", UNSET)
         experiment_ids = query.get("experiment_id", UNSET)
@@ -883,8 +824,6 @@ class ParameterValidator(ABC):
             return True
         if isinstance(experiment_ids, str):
             experiment_ids = [experiment_ids]
-        experiment_ids = [str(exp) for exp in experiment_ids]
-
         if isinstance(source_ids, str):
             source_ids = [source_ids]
         elif source_ids is UNSET or source_ids is None:
@@ -892,33 +831,21 @@ class ParameterValidator(ABC):
 
         ranges = []
         for exp in experiment_ids:
+            keys = [k for k in self.available_dates if k[:2] == (activity_id, exp)]
             if isinstance(table_id, str):
-                table_key = (activity_id, exp, table_id)
-                default = self.available_dates.get(
-                    table_key
-                ) or self.available_dates.get((activity_id, exp))
-                if source_ids:
-                    found = [
-                        self.available_dates.get((*table_key, str(src)), default)
-                        for src in source_ids
-                    ]
-                else:
-                    found = [default] + [
-                        rng
-                        for key, rng in self.available_dates.items()
-                        if len(key) == 4 and key[:3] == table_key
-                    ]
-                ranges.extend(
-                    (rng[0], self._last_timestamp(rng[1], table_id))
-                    for rng in found
-                    if rng is not None
-                )
+                tables = {table_id}
             else:
-                ranges.extend(
-                    rng
-                    for key, rng in self.available_dates.items()
-                    if key[:2] == (activity_id, exp)
-                )
+                tables = {k[2] for k in keys if len(k) > 2} | {None}
+            sources = set(source_ids) or {k[3] for k in keys if len(k) > 3} | {None}
+            for table, source in product(tables, sources):
+                for key in (
+                    (activity_id, exp, table, source),
+                    (activity_id, exp, table),
+                    (activity_id, exp),
+                ):
+                    if key in self.available_dates:
+                        ranges.append(self.available_dates[key])
+                        break
         if not ranges:
             logger.debug(
                 "No known time range for activity_id=%s experiment_id=%s "
@@ -936,10 +863,30 @@ class ParameterValidator(ABC):
             described += f" {table_id}"
         if len(source_ids) == 1:
             described += f" {source_ids[0]}"
-        return self._check_dates_overlap(
-            *dates,
-            pd.Timestamp(first),
-            pd.Timestamp(last),
-            label=f"{described} in the '{catalog_name}' catalog",
-            available=f"{first} to {last}",
-        )
+        requested = f"{start.date()} to {end.date()}"
+
+        if start > pd.Timestamp(last) or end < pd.Timestamp(first):
+            logger.warning(
+                "Time slice (%s) is outside the data available for %s in the "
+                "'%s' catalog, which covers %s to %s. Please choose a time "
+                "slice within the available range.",
+                requested,
+                described,
+                catalog_name,
+                first,
+                last,
+            )
+            return False
+
+        if start < pd.Timestamp(first) or end > pd.Timestamp(last):
+            logger.warning(
+                "Time slice (%s) extends beyond the data available for %s in "
+                "the '%s' catalog (%s to %s). Only the overlapping period will "
+                "be returned.",
+                requested,
+                described,
+                catalog_name,
+                first,
+                last,
+            )
+        return True

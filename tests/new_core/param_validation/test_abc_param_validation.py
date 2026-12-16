@@ -823,27 +823,6 @@ class TestCheckTimeSliceAvailable:
             )
         assert caplog.text == ""
 
-    def test_monthly_table_ends_on_last_stamp(self, ranged_validator, caplog):
-        """Monthly data covering through 2014-08-31 is stamped 2014-08-01."""
-        late_august = ("2014-08-15", "2014-08-31")
-        assert ranged_validator._check_time_slice_available(
-            _ts_query(late_august, table_id="1hr"), "cadcat"
-        )
-        with caplog.at_level("WARNING"):
-            assert not ranged_validator._check_time_slice_available(
-                _ts_query(late_august, table_id="mon"), "cadcat"
-            )
-        assert "1980-09-01 to 2014-08-01" in caplog.text
-
-    def test_yearly_table_ends_on_last_stamp(self, ranged_validator):
-        """Yearly data covering 2014 is stamped 2014-01-01."""
-        assert not ranged_validator._check_time_slice_available(
-            _ts_query(("2014-06-01", "2014-08-31"), table_id="yrmax"), "cadcat"
-        )
-        assert ranged_validator._check_time_slice_available(
-            _ts_query((2014, 2014), table_id="yrmax"), "cadcat"
-        )
-
     def test_table_override_replaces_experiment_period(self, ranged_validator):
         """A (activity, experiment, table) entry overrides the experiment's."""
         fall_2014 = ("2014-09-01", "2014-12-31")
@@ -875,6 +854,23 @@ class TestCheckTimeSliceAvailable:
         if source_id is not None:
             q["source_id"] = source_id
         assert ranged_validator._check_time_slice_available(q, "cadcat") is expected
+
+    def test_table_list_ignores_other_models_overrides(self, ranged_validator):
+        """Another model's override does not widen the requested model's period."""
+        ranged_validator.available_dates = {
+            ("Sup3rCC", "ssp245"): ("2015-01-01", "2059-12-31"),
+            ("Sup3rCC", "ssp245", "1hr", "TaiESM1"): ("2015-01-01", "2099-12-31"),
+        }
+        q = _ts_query(
+            (2070, 2080),
+            activity_id="Sup3rCC",
+            experiment_id=("ssp245",),
+            table_id=["1hr", "day"],
+        )
+        q["source_id"] = "MRI-ESM2-0"
+        assert not ranged_validator._check_time_slice_available(q, "sup3rcc")
+        q["source_id"] = "TaiESM1"
+        assert ranged_validator._check_time_slice_available(q, "sup3rcc")
 
     def test_source_id_in_warning(self, ranged_validator, caplog):
         """A single source_id is named in the warning."""
