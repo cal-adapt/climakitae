@@ -826,11 +826,6 @@ class TestBiasCorrectStationDataBiasAdjustment:
         assert scenario_text in str(excinfo.value)
         assert suggestion in str(excinfo.value)
 
-    def test_historical_slice_is_deprecated_alias_for_reference_slice(self):
-        """The old 'historical_slice' key still sets reference_slice."""
-        proc = self.ProcClass({"stations": ["KSAC"], "historical_slice": (1991, 2020)})
-        assert proc.reference_slice == (1991, 2020)
-
     @pytest.mark.advanced
     def test_bias_adjust_model_data_raises_on_zero_overlap_with_model(self):
         """A reference_slice entirely outside the model's own coverage

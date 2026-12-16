@@ -269,12 +269,6 @@ class BiasAdjustModelToStation(DataProcessor):
 
         # Extract configuration parameters with defaults
         self.stations = value.get("stations", [])
-        if "historical_slice" in value and "reference_slice" not in value:
-            # Deprecated name, kept so existing user code keeps working
-            logger.warning(
-                "'historical_slice' is deprecated; use 'reference_slice' instead."
-            )
-            value = {**value, "reference_slice": value["historical_slice"]}
         self.reference_slice = value.get("reference_slice", (1981, 2010))
         self.window = value.get("window", 90)
         self.nquantiles = value.get("nquantiles", 20)

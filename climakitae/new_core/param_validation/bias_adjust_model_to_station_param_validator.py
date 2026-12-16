@@ -198,10 +198,10 @@ def validate_bias_adjustment_station_data_param(
     if not _validate_stations(value["stations"], query):
         return False
 
-    # Validate reference_slice parameter if provided ('historical_slice' is
-    # its deprecated name, still accepted by the processor)
-    slice_key = "reference_slice" if "reference_slice" in value else "historical_slice"
-    if slice_key in value and not _validate_reference_slice(value[slice_key]):
+    # Validate reference_slice parameter if provided
+    if "reference_slice" in value and not _validate_reference_slice(
+        value["reference_slice"]
+    ):
         return False
 
     # Validate optional QDM parameters if provided
