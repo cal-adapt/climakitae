@@ -437,6 +437,13 @@ class Clip(DataProcessor):
                 # Clip each dataset in the dictionary
                 if self.is_single_point:
                     ret = self._clip_dict_to_point(result, self.lat, self.lon)
+                    if ret and all(v is None for v in ret.values()):
+                        raise ValueError(
+                            f"No data found at or near point ({self.lat}, "
+                            f"{self.lon}): the nearest grid cell and its 3x3 "
+                            "neighborhood have no valid values. The point may "
+                            "be over water or outside the dataset's domain."
+                        )
                 elif self.is_multi_point:
                     ret = {
                         key: self._clip_data_to_points_as_mask(
@@ -761,8 +768,9 @@ class Clip(DataProcessor):
         Returns
         -------
         tuple of (str, str, list of tuple of int) or None
-            The spatial dimension names and the selected cell indices, or None
-            if no cell has valid data.
+            The spatial dimension names and the selected cell indices. The
+            list is empty if the search ran and no cell has valid data. None
+            means the nearest cell could not be found at all.
         """
         try:
             dim1, dim2 = _get_spatial_dims(dataset)
@@ -797,7 +805,6 @@ class Clip(DataProcessor):
         ]
         if not cells:
             logger.warning("No valid gridcells found in immediate 3x3 neighborhood")
-            return None
         return dim1, dim2, cells
 
     @staticmethod
@@ -806,8 +813,13 @@ class Clip(DataProcessor):
         dim1: str,
         dim2: str,
         cells: list[tuple[int, int]],
-    ) -> xr.Dataset | xr.DataArray:
-        """Select one cell, or average several cells, from a dataset."""
+    ) -> xr.Dataset | xr.DataArray | None:
+        """Select one cell, or average several cells, from a dataset.
+
+        Return None if ``cells`` is empty (no cell near the point has data).
+        """
+        if not cells:
+            return None
         if len(cells) == 1:
             i, j = cells[0]
             return dataset.isel({dim1: i, dim2: j})
@@ -864,10 +876,15 @@ class Clip(DataProcessor):
             if selection is None:
                 found = self._find_point_cells(value, lat, lon)
                 if found is None:
+                    # The nearest cell could not be found (e.g. unexpected
+                    # dims or CRS); try the original single-point method.
                     clipped[key] = self._clip_data_to_point(value, lat, lon)
                     continue
                 dim1, dim2, cells = found
                 selection = ((dim1, dim2), cells)
+                # Cache the selection even when ``cells`` is empty, so other
+                # simulations on this grid do not repeat a search that found
+                # no data.
                 selections.append((value, (dim1, dim2), cells))
 
             (dim1, dim2), cells = selection

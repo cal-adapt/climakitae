@@ -2606,6 +2606,67 @@ class TestClipDictToPointSharedSelection:
         assert float(result["b"]["lat"]) == 35.0
         assert float(result["b"]["lon"]) == -119.0
 
+    def test_no_data_near_point_searches_once_and_raises(self, caplog):
+        """A point with no nearby data is searched once per grid, then raises."""
+        datasets = {
+            f"sim{i}": self._dataset(np.full((2, 3, 3), np.nan)) for i in range(4)
+        }
+
+        with (
+            patch.object(
+                Clip, "_find_point_cells", wraps=Clip._find_point_cells
+            ) as find_spy,
+            patch.object(
+                Clip, "_clip_data_to_point", wraps=Clip._clip_data_to_point
+            ) as fallback_spy,
+            caplog.at_level("WARNING", logger="climakitae.new_core.processors.clip"),
+            pytest.raises(ValueError, match="No data found at or near point"),
+        ):
+            Clip((35.0, -119.0)).execute(datasets, {})
+
+        assert find_spy.call_count == 1
+        fallback_spy.assert_not_called()
+        no_data_warnings = [
+            r for r in caplog.records if "No valid gridcells found" in r.getMessage()
+        ]
+        assert len(no_data_warnings) == 1
+
+    def test_no_data_on_one_grid_does_not_raise_if_another_grid_has_data(self):
+        """Return None only for the keys on the grid without data."""
+        nan_a = self._dataset(np.full((2, 3, 3), np.nan))
+        nan_b = self._dataset(np.full((2, 3, 3), np.nan))
+        other_grid = self._dataset(
+            np.ones((2, 3, 3)), lat=(10.0, 35.0, 60.0), lon=(-150.0, -119.0, -90.0)
+        )
+
+        with patch.object(
+            Clip, "_find_point_cells", wraps=Clip._find_point_cells
+        ) as find_spy:
+            result = Clip((35.0, -119.0)).execute(
+                {"a": nan_a, "b": nan_b, "c": other_grid}, {}
+            )
+
+        assert result["a"] is None
+        assert result["b"] is None
+        np.testing.assert_allclose(result["c"]["tas"].values, [1.0, 1.0])
+        # One search for the all-NaN grid and one for the other grid.
+        assert find_spy.call_count == 2
+
+    def test_failed_cell_lookup_falls_back_to_single_point_clip(self):
+        """Use the original single-point method if the cell lookup fails."""
+        dataset = self._dataset(np.ones((2, 3, 3)))
+
+        with (
+            patch.object(Clip, "_find_point_cells", return_value=None),
+            patch.object(
+                Clip, "_clip_data_to_point", wraps=Clip._clip_data_to_point
+            ) as fallback_spy,
+        ):
+            result = Clip((35.0, -119.0)).execute({"a": dataset}, {})
+
+        fallback_spy.assert_called_once()
+        np.testing.assert_allclose(result["a"]["tas"].values, [1.0, 1.0])
+
 
 class TestClipDataToPointNaNSearchExpansion:
     """Test class for NaN search expansion radius logic in _clip_data_to_point.
