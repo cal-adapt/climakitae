@@ -21,21 +21,21 @@ Examples
 >>> # Create processor for single station
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["ASOSAWOS_69007093217"],
-...     historical_slice=(1981, 2010)
+...     reference_slice=(1981, 2010)
 ... )
 >>> result = processor.execute(gridded_data, context)
 
 >>> # Legacy airport codes are also accepted for ASOSAWOS stations
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["KSAC"],
-...     historical_slice=(1981, 2010)
+...     reference_slice=(1981, 2010)
 ... )
 >>> result = processor.execute(gridded_data, context)
 
 >>> # Multiple stations with custom bias adjustment parameters
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["ASOSAWOS_69007093217", "ASOSAWOS_72384023155"],
-...     historical_slice=(1981, 2010),
+...     reference_slice=(1981, 2010),
 ...     window=60,  # 60-day window instead of default 90
 ...     nquantiles=30  # 30 quantiles instead of default 20
 ... )
@@ -127,13 +127,30 @@ _QDM_LOG_REFERENCE = (
 _REQUIRED_TRAINING_YEARS = 30
 
 
-def _time_coverage(da: xr.DataArray) -> tuple[int, str | None, str | None]:
-    """Return (year_count, start, end) for a time-indexed DataArray, or
-    (0, None, None) if it has no timesteps along `time`."""
-    if da.sizes.get("time", 0) == 0:
-        return 0, None, None
-    n_years = len(pd.unique(da["time"].dt.year.values))
-    return n_years, str(da.time.values[0]), str(da.time.values[-1])
+def _describe_training_scenarios(
+    experiment_ids: Optional[list[str]],
+) -> tuple[str, str]:
+    """Describe the scenario(s) the model training data came from, for
+    error messages.
+
+    Returns (subject, suggestion): `subject` names the model data (e.g.
+    "the selected historical scenario model data") and `suggestion` is an
+    extra remedy to append (e.g. ', or include "ssp370" in the
+    experiment_id'), or "" when there is nothing scenario-specific to add.
+    """
+    if not experiment_ids:
+        return "the model data", ""
+    exps = [str(e).lower() for e in experiment_ids]
+    has_historical = "historical" in exps
+    has_ssp = any(e.startswith("ssp") for e in exps)
+    joined = " + ".join(exps)
+    plural = "s" if len(exps) > 1 else ""
+    subject = f"the selected {joined} scenario{plural} model data"
+    if has_historical and not has_ssp:
+        return subject, ', or include "ssp370" in the experiment_id'
+    if has_ssp and not has_historical:
+        return subject, ', or include "historical" in the experiment_id'
+    return subject, ""
 
 
 @register_processor("bias_adjust_model_to_station", priority=60)
@@ -167,7 +184,7 @@ class BiasAdjustModelToStation(DataProcessor):
         ["ASOSAWOS_69007093217"]). Legacy airport codes/names (e.g. "KSAC",
         "Sacramento (KSAC)") are also accepted and translated to their HDP
         ASOSAWOS `station_id` equivalent.
-    historical_slice : tuple[int, int], optional
+    reference_slice : tuple[int, int], optional
         Start and end years for the historical training period. Default
         to (1981, 2010). Must be a 30-year period that overlaps station
         record data.
@@ -185,7 +202,7 @@ class BiasAdjustModelToStation(DataProcessor):
     ----------
     stations : list[str]
         Station names to process
-    historical_slice : tuple[int, int]
+    reference_slice : tuple[int, int]
         Historical training period (default: 1981-2010); must span exactly
         30 years
     window : int
@@ -231,7 +248,7 @@ class BiasAdjustModelToStation(DataProcessor):
             Configuration dictionary containing:
             - stations : list[str]
                 List of station names to process
-            - historical_slice : tuple[int, int], optional
+            - reference_slice : tuple[int, int], optional
                 Start and end years for the historical training period.
                 Default to (1981, 2010). Must be a 30-year period that
                 overlaps station record data.
@@ -252,7 +269,13 @@ class BiasAdjustModelToStation(DataProcessor):
 
         # Extract configuration parameters with defaults
         self.stations = value.get("stations", [])
-        self.historical_slice = value.get("historical_slice", (1981, 2010))
+        if "historical_slice" in value and "reference_slice" not in value:
+            # Deprecated name, kept so existing user code keeps working
+            logger.warning(
+                "'historical_slice' is deprecated; use 'reference_slice' instead."
+            )
+            value = {**value, "reference_slice": value["historical_slice"]}
+        self.reference_slice = value.get("reference_slice", (1981, 2010))
         self.window = value.get("window", 90)
         self.nquantiles = value.get("nquantiles", 20)
         self.group = value.get("group", "time.dayofyear")
@@ -320,11 +343,7 @@ class BiasAdjustModelToStation(DataProcessor):
         ):
             display_name = station_id
 
-        # Normalize HDP's units label to Kelvin's canonical label. Anything
-        # that doesn't map to Kelvin is rejected, since no HDP network has
-        # been observed reporting Celsius or Fahrenheit, so there's nothing to
-        # convert; guessing at an unverified label risks silently producing
-        # wrong temperatures.
+        # Ensure all variables are normalized to Kelvin
         units = ds[source_variable].attrs.get("units")
         normalized_units = _HDP_UNIT_ALIASES.get(units, units)
         if normalized_units != "K":
@@ -335,9 +354,6 @@ class BiasAdjustModelToStation(DataProcessor):
         ds[source_variable].attrs["units"] = normalized_units
 
         # Capture coordinates/elevation before renaming/dropping variables.
-        # `.values` computes any still-dask-backed data to numpy first
-        # (dask arrays don't support `.item()` directly), then `.item()`
-        # extracts the scalar.
         lat = float(ds["lat"].isel(time=0).values.item())
         lon = float(ds["lon"].isel(time=0).values.item())
         elevation = float(ds["elevation"].isel(time=0).values.item())
@@ -389,6 +405,25 @@ class BiasAdjustModelToStation(DataProcessor):
         if isinstance(variable_id, list):
             variable_id = variable_id[0] if variable_id else None
         return _VARIABLE_ID_TO_HDP_VARIABLE.get(variable_id, "tas")
+
+    @staticmethod
+    def _resolve_experiment_ids(context: Dict[str, Any]) -> Optional[list[str]]:
+        """Return the query's experiment_id(s) as a list, or None if absent.
+
+        Accepts the same flat / nested `context["query"]` shapes as
+        `_resolve_hdp_variable`.
+        """
+        context = context or {}
+        experiment_id = None
+        if isinstance(context.get("query"), dict):
+            experiment_id = context["query"].get("experiment_id")
+        if experiment_id is None:
+            experiment_id = context.get("experiment_id")
+        if isinstance(experiment_id, str):
+            return [experiment_id]
+        if isinstance(experiment_id, (list, tuple)) and experiment_id:
+            return [str(e) for e in experiment_id]
+        return None
 
     def _load_station_data(self, hdp_variable: str = "tas") -> xr.Dataset:
         """Load HDP station data from the HDP intake-esm catalog.
@@ -482,6 +517,7 @@ class BiasAdjustModelToStation(DataProcessor):
         gridded_da: xr.DataArray,
         historical_da: Optional[xr.DataArray] = None,
         station_names: Optional[list[str]] = None,
+        experiment_ids: Optional[list[str]] = None,
     ) -> xr.DataArray:
         """Apply Quantile Delta Mapping bias adjustment to model data.
 
@@ -511,6 +547,9 @@ class BiasAdjustModelToStation(DataProcessor):
             when `obs_da`/`gridded_da` are multi-station stacked arrays (whose
             `.name` is not station-identifying). Falls back to
             `str(obs_da.name)` when not provided.
+        experiment_ids : list[str], optional
+            Experiment(s) the model training data came from (e.g.
+            ["historical"] or ["historical", "ssp370"])
 
         Returns
         -------
@@ -562,63 +601,101 @@ class BiasAdjustModelToStation(DataProcessor):
         if historical_da is not None:
             historical_da = historical_da.chunk(chunks=dict(time=-1))
 
-        # Bound the training window to user-specified historical slice
-        hist_start, hist_end = self.historical_slice
+        # Bound the training window to user-specified reference slice
+        hist_start, hist_end = self.reference_slice
         training_slice = slice(f"{hist_start}-01-01", f"{hist_end}-12-31")
 
         if historical_da is not None:
             # Use provided historical data
             gridded_da_historical = historical_da.sel(time=training_slice)
         else:
-            # Legacy approach: bound gridded_da itself to historical_slice
+            # Legacy approach: bound gridded_da itself to reference_slice
             gridded_da_historical = gridded_da.sel(time=training_slice)
 
         # Avoid accessing .values for logging
         logger.debug(
-            "Gridded historical shape after historical_slice=(%s, %s): %s",
+            "Gridded historical shape after reference_slice=(%s, %s): %s",
             hist_start,
             hist_end,
             gridded_da_historical.shape,
         )
-
-        # Check the model's and station's own coverage before
-        # narrowing/aligning the two, since their intersection below would
-        # otherwise obscure whether a shortfall comes from the model (e.g.
-        # a historical run ending years before the station's own record
-        # does) or the station.
-        model_years, model_start, model_end = _time_coverage(gridded_da_historical)
-        station_years, station_start, station_end = _time_coverage(
-            obs_da.sel(time=training_slice)
-        )
-
-        if (
-            model_years < _REQUIRED_TRAINING_YEARS
-            or station_years < _REQUIRED_TRAINING_YEARS
-        ):
-            raise ValueError(
-                f"BiasAdjustModelToStation: for station(s) {station_label}, "
-                f"there is not enough coverage between the model data "
-                f"({model_years} year(s), {model_start} to {model_end}) and "
-                f"station data ({station_years} year(s), {station_start} to "
-                f"{station_end}) within historical_slice=({hist_start}, "
-                f"{hist_end}); {_REQUIRED_TRAINING_YEARS} years are "
-                f"required. Consider choosing a different station period or "
-                f"adding an SSP."
-            )
-
-        # Narrow obs data to roughly the (historical_slice-bounded) gridded
-        # historical period first, so the alignment below only has to
-        # compare a similarly-sized range.
-        obs_da = obs_da.sel(time=slice(model_start, model_end))
 
         # QDM requires `ref` (obs) and `hist` (gridded historical) to have
         # identical time coordinates (xsdba checks this with an elementwise
         # comparison, which itself raises a confusing numpy broadcast error
         # if the lengths differ). Align the two datasets to ensure they have
         # the same time coordinates.
+        # Record the model's own span (before aligning with obs) so error
+        # messages can say what the selected scenario(s) actually cover.
+        model_subject, scenario_suggestion = _describe_training_scenarios(
+            experiment_ids
+        )
+        model_has_data = gridded_da_historical.sizes.get("time", 0) > 0
+        if model_has_data:
+            model_desc = (
+                f"{model_subject} covers "
+                f"{str(gridded_da_historical.time.values[0])[:10]} to "
+                f"{str(gridded_da_historical.time.values[-1])[:10]} within "
+                f"reference_slice=({hist_start}, {hist_end})"
+            )
+        else:
+            model_desc = (
+                f"{model_subject} has no timesteps within "
+                f"reference_slice=({hist_start}, {hist_end})"
+            )
+        remedy = (
+            f"Choose a different {_REQUIRED_TRAINING_YEARS}-year "
+            f"reference_slice within the model's and station's coverage"
+            f"{scenario_suggestion}."
+        )
+
         obs_da, gridded_da_historical = xr.align(
             obs_da, gridded_da_historical, join="inner"
         )
+        if obs_da.sizes.get("time", 0) == 0:
+            raise ValueError(
+                f"BiasAdjustModelToStation: for station(s) {station_label}, "
+                f"{model_desc}"
+                + (
+                    ", none of which overlaps the station data"
+                    if model_has_data
+                    else ""
+                )
+                + f"; {_REQUIRED_TRAINING_YEARS} years are required. {remedy}"
+            )
+
+        # Count, per station (and per simulation), the years in which both
+        # the station and the model have real (non-NaN) data. Counting years
+        # on the time coordinate alone isn't enough: stacked stations share
+        # a NaN-padded union time axis.
+        valid_overlap = obs_da.notnull() & gridded_da_historical.notnull()
+        years_with_overlap = (
+            valid_overlap.groupby("time.year").any(dim="time").sum(dim="year").compute()
+        )
+        if "sim" in years_with_overlap.dims:
+            # A station is only as usable as its worst-covered simulation
+            years_with_overlap = years_with_overlap.min("sim")
+
+        short = years_with_overlap < _REQUIRED_TRAINING_YEARS
+        if short.any():
+            if "station" in years_with_overlap.dims:
+                short_counts = years_with_overlap.where(short, drop=True)
+                detail = ", ".join(
+                    f"{station} ({int(n)} overlapping year(s))"
+                    for station, n in zip(
+                        short_counts["station"].values, short_counts.values
+                    )
+                )
+            else:
+                detail = (
+                    f"{station_label} ({int(years_with_overlap)} overlapping year(s))"
+                )
+            raise ValueError(
+                f"BiasAdjustModelToStation: for station(s) {detail}, "
+                f"{model_desc}, which overlaps the station data for fewer "
+                f"than the {_REQUIRED_TRAINING_YEARS} years required. {remedy}"
+            )
+
         logger.debug(
             "Final obs period shape: %s",
             obs_da.shape,
@@ -893,6 +970,14 @@ class BiasAdjustModelToStation(DataProcessor):
             gridded_stacked,
             historical_da=historical_stacked,
             station_names=station_names,
+            # With a separate historical_da (the dict path), training always
+            # uses the historical run alone, so the queried experiments say
+            # nothing about what was trained on.
+            experiment_ids=(
+                None
+                if historical_stacked is not None
+                else self._resolve_experiment_ids(context)
+            ),
         )
 
         # Keep 'station' as an actual dimension on a single data variable,
@@ -1115,7 +1200,7 @@ class BiasAdjustModelToStation(DataProcessor):
         context[_NEW_ATTRS_KEY][self.name] = (
             f"Station bias adjustment applied using Quantile Delta Mapping (QDM). "
             f"Stations: {station_list}. "
-            f"Historical training period: {self.historical_slice[0]}-{self.historical_slice[1]}. "
+            f"Historical training period: {self.reference_slice[0]}-{self.reference_slice[1]}. "
             f"QDM parameters: window={self.window} days, "
             f"nquantiles={self.nquantiles}, group='{self.group}', kind='{self.kind}'. "
             f"Observational data from HDP weather stations."

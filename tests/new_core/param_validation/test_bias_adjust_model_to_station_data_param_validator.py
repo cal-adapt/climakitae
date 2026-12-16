@@ -18,7 +18,7 @@ from climakitae.new_core.param_validation.bias_adjust_model_to_station_param_val
     _validate_catalog_requirement,
     _validate_downscaling_method_requirement,
     _validate_group,
-    _validate_historical_slice,
+    _validate_reference_slice,
     _validate_institution_id_requirement,
     _validate_kind,
     _validate_nquantiles,
@@ -95,7 +95,7 @@ class TestValidateBiasAdjustStationDataParam:
 
         value = {
             "stations": ["ASOSAWOS_72483023225"],
-            "historical_slice": (1981, 2010),
+            "reference_slice": (1981, 2010),
             "window": 90,
             "nquantiles": 20,
             "group": "time.dayofyear",
@@ -381,10 +381,10 @@ class TestValidateStations:
 
 
 class TestValidateHistoricalSlice:
-    """Test class for _validate_historical_slice function."""
+    """Test class for _validate_reference_slice function."""
 
     @pytest.mark.parametrize(
-        "historical_slice",
+        "reference_slice",
         [
             # No fixed HadISD-derived bound applies to HDP: coverage varies
             # per station and is validated at runtime against the actual
@@ -399,13 +399,13 @@ class TestValidateHistoricalSlice:
             "after_legacy_2014_bound",
         ],
     )
-    def test_valid_historical_slices(self, historical_slice):
+    def test_valid_reference_slices(self, reference_slice):
         """Test validation with valid (exactly-30-year) historical periods."""
-        result = _validate_historical_slice(historical_slice)
+        result = _validate_reference_slice(reference_slice)
         assert result is True
 
     @pytest.mark.parametrize(
-        "historical_slice,error_match",
+        "reference_slice,error_match",
         [
             ([1980, 2014], "must be a tuple"),
             ((1980,), "must contain exactly 2 elements"),
@@ -437,10 +437,10 @@ class TestValidateHistoricalSlice:
             "after_legacy_2014_bound_too_short",
         ],
     )
-    def test_invalid_historical_slices(self, historical_slice, error_match):
+    def test_invalid_reference_slices(self, reference_slice, error_match):
         """Test validation with invalid historical periods."""
         with pytest.warns(UserWarning, match=error_match):
-            result = _validate_historical_slice(historical_slice)
+            result = _validate_reference_slice(reference_slice)
         assert result is False
 
 

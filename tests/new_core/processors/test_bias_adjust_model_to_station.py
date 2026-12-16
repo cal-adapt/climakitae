@@ -31,7 +31,7 @@ class TestBiasCorrectStationDataInit:
         proc = self.ProcClass(cfg)
         assert proc.stations == ["Sacramento (KSAC)"]
         # defaults
-        assert proc.historical_slice == (1981, 2010)
+        assert proc.reference_slice == (1981, 2010)
         assert proc.window == 90
         assert proc.nquantiles == 20
         assert proc.group == "time.dayofyear"
@@ -41,24 +41,24 @@ class TestBiasCorrectStationDataInit:
         assert getattr(proc, "needs_catalog", False) is True
 
     @pytest.mark.parametrize(
-        "historical_slice",
+        "reference_slice",
         [(2000, 2005), (1980, 2014), (1980, 1980)],
         ids=["too_short", "too_long", "single_year"],
     )
-    def test_init_accepts_non_30_year_historical_slice(self, historical_slice):
-        """Construction itself doesn't validate historical_slice's span;
+    def test_init_accepts_non_30_year_reference_slice(self, reference_slice):
+        """Construction itself doesn't validate reference_slice's span;
         that check is done at parameter-validation time (see
         bias_adjust_model_to_station_param_validator.py's
         TestValidateHistoricalSlice), not here or in execute()."""
         proc = self.ProcClass(
-            {"stations": ["KSAC"], "historical_slice": historical_slice}
+            {"stations": ["KSAC"], "reference_slice": reference_slice}
         )
-        assert proc.historical_slice == historical_slice
+        assert proc.reference_slice == reference_slice
 
-    def test_init_accepts_exactly_30_year_historical_slice(self):
-        """A historical_slice spanning exactly 30 years is accepted."""
-        proc = self.ProcClass({"stations": ["KSAC"], "historical_slice": (1985, 2014)})
-        assert proc.historical_slice == (1985, 2014)
+    def test_init_accepts_exactly_30_year_reference_slice(self):
+        """A reference_slice spanning exactly 30 years is accepted."""
+        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (1985, 2014)})
+        assert proc.reference_slice == (1985, 2014)
 
 
 class TestPreprocessHDP:
@@ -410,7 +410,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
         proc = self.ProcClass({"stations": ["KSAC"]})
 
         # Create realistic observational data. Must fully cover the default
-        # historical_slice=(1981, 2010) 30-year training window.
+        # reference_slice=(1981, 2010) 30-year training window.
         # QDM requires full year coverage for dayofyear grouping
         obs_times = pd.date_range("1980-01-01", "2014-12-31", freq="D")
 
@@ -475,7 +475,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
         proc = self.ProcClass({"stations": ["KSAC"]})
 
         # Create observational data. Must fully cover the default
-        # historical_slice=(1981, 2010) 30-year training window.
+        # reference_slice=(1981, 2010) 30-year training window.
         obs_times = pd.date_range("1980-01-01", "2014-12-31", freq="D")
         dayofyear = obs_times.dayofyear
         seasonal_temp = 15 + 10 * np.sin(2 * np.pi * (dayofyear - 80) / 365)
@@ -560,7 +560,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
         """
         proc = self.ProcClass({"stations": ["KSAC"]})
 
-        # Must fully cover the default historical_slice=(1981, 2010) 30-year
+        # Must fully cover the default reference_slice=(1981, 2010) 30-year
         # training window.
         obs_times = pd.date_range("1980-01-01", "2014-12-31", freq="D")
         # Drop a 30-day chunk out of the middle of the obs record, leaving a
@@ -602,7 +602,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
         proc = self.ProcClass({"stations": ["ASOSAWOS_1234"]})
 
         # Starts in 1980 (rather than 2010) so the training window, bounded
-        # by the default historical_slice=(1981, 2010), is fully covered,
+        # by the default reference_slice=(1981, 2010), is fully covered,
         # while still extending past 2014-08-31 to exercise the regression
         # this test targets.
         obs_times = pd.date_range("1980-01-01", "2016-12-31", freq="D")
@@ -631,14 +631,14 @@ class TestBiasCorrectStationDataBiasAdjustment:
         assert end_time.year == 2016
 
     @pytest.mark.advanced
-    def test_historical_slice_narrows_training_window(self):
-        """historical_slice must bound the QDM training window even when
+    def test_reference_slice_narrows_training_window(self):
+        """reference_slice must bound the QDM training window even when
         both obs and gridded data cover a much wider range than requested.
         """
-        # historical_slice=(1981, 2010) is exactly 30 years, but still
+        # reference_slice=(1981, 2010) is exactly 30 years, but still
         # narrower than the full 1950-2020 obs/gridded coverage below, so
-        # this still proves historical_slice bounds the training window.
-        proc = self.ProcClass({"stations": ["KSAC"], "historical_slice": (1981, 2010)})
+        # this still proves reference_slice bounds the training window.
+        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (1981, 2010)})
 
         obs_times = pd.date_range("1950-01-01", "2020-12-31", freq="D")
         obs_da = xr.DataArray(
@@ -664,7 +664,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
             out = proc._bias_adjust_model_data(obs_da, gr_da)
 
             # QDM.train must have been called with obs/hist bounded to
-            # historical_slice=(1981, 2010), not the full 1950-2020 range.
+            # reference_slice=(1981, 2010), not the full 1950-2020 range.
             train_args = mock_qdm.train.call_args
             obs_trained_on = train_args[0][0]
             hist_trained_on = train_args[0][1]
@@ -675,20 +675,20 @@ class TestBiasCorrectStationDataBiasAdjustment:
             assert hist_trained_on.time.dt.year.max() == 2010
 
         # The output (adjusted) series must still span the FULL input
-        # range, unaffected by historical_slice, since only training is bounded.
+        # range, unaffected by reference_slice, since only training is bounded.
         assert pd.Timestamp(out.time.values[0]).year == 1950
         assert pd.Timestamp(out.time.values[-1]).year == 2020
 
     @pytest.mark.advanced
     def test_bias_adjust_model_data_raises_on_empty_overlap_with_station_data(self):
-        """historical_slice that overlaps the model data but not the
+        """reference_slice that overlaps the model data but not the
         station's own record must also raise a clear ValueError.
         """
         # Exactly 30 years, overlapping the model's 1980-2014 coverage below
         # but entirely predating the station's own record.
-        proc = self.ProcClass({"stations": ["KSAC"], "historical_slice": (1980, 2009)})
+        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (1980, 2009)})
 
-        # Station record starts well after the requested historical_slice.
+        # Station record starts well after the requested reference_slice.
         obs_times = pd.date_range("2010-01-01", "2014-12-31", freq="D")
         obs_da = xr.DataArray(
             np.random.rand(len(obs_times)), dims=("time",), coords={"time": obs_times}
@@ -703,7 +703,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
         gr_da.name = "tas"
         gr_da.attrs["units"] = "K"
 
-        with pytest.raises(ValueError, match="historical_slice"):
+        with pytest.raises(ValueError, match="reference_slice"):
             proc._bias_adjust_model_data(obs_da, gr_da)
 
     @pytest.mark.advanced
@@ -714,9 +714,9 @@ class TestBiasCorrectStationDataBiasAdjustment:
         """
         # Exactly 30 years, overlapping the model's 1980-2014 coverage below
         # but entirely predating the station's own record.
-        proc = self.ProcClass({"stations": ["KSAC"], "historical_slice": (1980, 2009)})
+        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (1980, 2009)})
 
-        # Station record starts well after the requested historical_slice.
+        # Station record starts well after the requested reference_slice.
         obs_times = pd.date_range("2010-01-01", "2014-12-31", freq="D")
         obs_da = xr.DataArray(
             np.random.rand(len(obs_times)), dims=("time",), coords={"time": obs_times}
@@ -736,13 +736,13 @@ class TestBiasCorrectStationDataBiasAdjustment:
 
     @pytest.mark.advanced
     def test_bias_adjust_model_data_raises_on_short_training_window(self):
-        """Even with an exactly-30-year historical_slice, if the station's
+        """Even with an exactly-30-year reference_slice, if the station's
         own record doesn't fully span it, the resulting training window
         falls short of 30 calendar years and must raise, distinct from
         the zero-overlap cases above, where there's no overlap at all.
         """
         proc = self.ProcClass(
-            {"stations": ["KSAC"], "historical_slice": (1985, 2014)}  # 30 years
+            {"stations": ["KSAC"], "reference_slice": (1985, 2014)}  # 30 years
         )
 
         # Station record only covers the last 6 years of the requested window.
@@ -764,19 +764,19 @@ class TestBiasCorrectStationDataBiasAdjustment:
         gr_da.name = "tas"
         gr_da.attrs["units"] = "K"
 
-        with pytest.raises(ValueError, match="6 year"):
+        with pytest.raises(ValueError, match="6 overlapping year"):
             proc._bias_adjust_model_data(obs_da, gr_da)
 
     @pytest.mark.advanced
     def test_bias_adjust_model_data_attributes_shortfall_to_model(self):
-        """When the model data itself doesn't span historical_slice (e.g. a
+        """When the model data itself doesn't span reference_slice (e.g. a
         historical run ending years before the requested window), the error
         must name the model, not the station, as the limiting source. This
         also covers the zero-overlap-with-model case, which previously
         raised an unhandled IndexError instead of a clear ValueError.
         """
-        # historical_slice extends 15 years past the model's own coverage.
-        proc = self.ProcClass({"stations": ["KSAC"], "historical_slice": (2000, 2029)})
+        # reference_slice extends 15 years past the model's own coverage.
+        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (2000, 2029)})
 
         obs_times = pd.date_range("1990-01-01", "2029-12-31", freq="D")
         obs_da = xr.DataArray(
@@ -792,16 +792,52 @@ class TestBiasCorrectStationDataBiasAdjustment:
         gr_da.name = "tas"
         gr_da.attrs["units"] = "K"
 
-        with pytest.raises(ValueError, match="not enough coverage"):
+        with pytest.raises(
+            ValueError, match="model data covers 2000-01-01 to 2014-12-31"
+        ):
             proc._bias_adjust_model_data(obs_da, gr_da)
 
     @pytest.mark.advanced
+    @pytest.mark.parametrize(
+        "experiment_ids,scenario_text,suggestion",
+        [
+            (["historical"], "selected historical scenario", 'include "ssp370"'),
+            (["ssp370"], "selected ssp370 scenario", 'include "historical"'),
+        ],
+    )
+    def test_bias_adjust_model_data_error_suggests_missing_scenario(
+        self, experiment_ids, scenario_text, suggestion
+    ):
+        """The short-overlap error names the scenario the model data came
+        from and suggests adding the other one (historical <-> ssp370)."""
+        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (1991, 2020)})
+
+        times = pd.date_range("1991-01-01", "2014-12-31", freq="D")
+        obs_da = xr.DataArray(
+            np.random.rand(len(times)), dims=("time",), coords={"time": times}
+        )
+        obs_da.name = "obs"
+        obs_da.attrs["units"] = "K"
+        gr_da = obs_da.copy()
+        gr_da.name = "tas"
+
+        with pytest.raises(ValueError) as excinfo:
+            proc._bias_adjust_model_data(obs_da, gr_da, experiment_ids=experiment_ids)
+        assert scenario_text in str(excinfo.value)
+        assert suggestion in str(excinfo.value)
+
+    def test_historical_slice_is_deprecated_alias_for_reference_slice(self):
+        """The old 'historical_slice' key still sets reference_slice."""
+        proc = self.ProcClass({"stations": ["KSAC"], "historical_slice": (1991, 2020)})
+        assert proc.reference_slice == (1991, 2020)
+
+    @pytest.mark.advanced
     def test_bias_adjust_model_data_raises_on_zero_overlap_with_model(self):
-        """A historical_slice entirely outside the model's own coverage
+        """A reference_slice entirely outside the model's own coverage
         (zero overlap) must raise a clear ValueError rather than the
         unhandled IndexError this used to produce.
         """
-        proc = self.ProcClass({"stations": ["KSAC"], "historical_slice": (2020, 2049)})
+        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (2020, 2049)})
 
         obs_times = pd.date_range("1990-01-01", "2014-12-31", freq="D")
         obs_da = xr.DataArray(
@@ -817,7 +853,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
         gr_da.name = "tas"
         gr_da.attrs["units"] = "K"
 
-        with pytest.raises(ValueError, match=r"model data \(0 year"):
+        with pytest.raises(ValueError, match="model data has no timesteps"):
             proc._bias_adjust_model_data(obs_da, gr_da)
 
 
@@ -870,6 +906,61 @@ class TestBiasCorrectStationDataExecution:
         assert list(result.data_vars) == ["tas"]
         assert "station" in result.dims
         assert "KSAC" in result["station"].values
+
+    @pytest.mark.advanced
+    @patch(
+        "climakitae.new_core.processors.bias_adjust_model_to_station.get_closest_gridcell"
+    )
+    @patch.object(BiasAdjustModelToStation, "_load_station_data")
+    def test_execute_raises_when_stacked_stations_each_lack_30_years(
+        self, mock_load, mock_get_closest
+    ):
+        """Regression: stations with staggered records must each be checked
+        for 30 years of overlap, not judged by the stacked time axis.
+
+        Station A has 1981-2000 and station B has 1991-2010. Stacked, their
+        shared (NaN-padded) time axis spans 1981-2010 = 30 years, which a
+        time-coordinate-based check would accept even though each station
+        only has 20 years of real data. Both must be named in the error.
+        """
+        proc = self.ProcClass(
+            {"stations": ["KSAC", "KSFO"], "reference_slice": (1981, 2010)}
+        )
+
+        model_times = pd.date_range("1981-01-01", "2010-12-31", freq="D")
+        model_da = xr.DataArray(
+            np.random.rand(len(model_times)) + 280.0,
+            dims=("time",),
+            coords={"time": model_times},
+            name="tas",
+            attrs={"units": "K"},
+        )
+
+        def station(start, end, lat, lon):
+            times = pd.date_range(start, end, freq="D")
+            return xr.DataArray(
+                np.random.rand(len(times)) + 280.0,
+                dims=("time",),
+                coords={"time": times},
+                attrs={"units": "K", "coordinates": (lat, lon), "elevation": "10 m"},
+            )
+
+        # Building the Dataset unions the two time axes, NaN-padding each
+        # station outside its own record, just as real HDP loading does.
+        mock_load.return_value = xr.Dataset(
+            {
+                "KSAC": station("1981-01-01", "2000-12-31", 38.5, -121.5),
+                "KSFO": station("1991-01-01", "2010-12-31", 37.6, -122.4),
+            }
+        )
+        mock_get_closest.return_value = model_da
+
+        with pytest.raises(ValueError) as excinfo:
+            proc.execute(model_da, {})
+
+        message = str(excinfo.value)
+        assert "KSAC (20 overlapping year(s))" in message
+        assert "KSFO (20 overlapping year(s))" in message
 
     @patch.object(BiasAdjustModelToStation, "_load_station_data")
     @patch.object(BiasAdjustModelToStation, "_process_single_dataset")
@@ -1038,7 +1129,7 @@ class TestBiasCorrectConcatIntegration:
             {
                 "stations": ["KSAC"],
                 # Exactly 30 years, as currently required.
-                "historical_slice": (1981, 2010),
+                "reference_slice": (1981, 2010),
             }
         )
 
@@ -1068,9 +1159,9 @@ class TestBiasCorrectConcatIntegration:
             attrs={"resolution": "9 km", "units": "K", "grid_label": "d02"},
         )
 
-        # Mock station data. Deliberately wider than historical_slice=(1981,
+        # Mock station data. Deliberately wider than reference_slice=(1981,
         # 2010) so the year-range assertions below actually prove
-        # historical_slice narrows the training window, rather than just
+        # reference_slice narrows the training window, rather than just
         # coinciding with the station's own (narrower) coverage.
         station_times = pd.date_range("1980-01-01", "2013-12-31", freq="D")
         station_da = xr.DataArray(
