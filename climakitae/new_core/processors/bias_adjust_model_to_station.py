@@ -127,32 +127,6 @@ _QDM_LOG_REFERENCE = (
 _REQUIRED_TRAINING_YEARS = 30
 
 
-def _describe_training_scenarios(
-    experiment_ids: Optional[list[str]],
-) -> tuple[str, str]:
-    """Describe the scenario(s) the model training data came from, for
-    error messages.
-
-    Returns (subject, suggestion): `subject` names the model data (e.g.
-    "the selected historical scenario model data") and `suggestion` is an
-    extra remedy to append (e.g. ', or include "ssp370" in the
-    experiment_id'), or "" when there is nothing scenario-specific to add.
-    """
-    if not experiment_ids:
-        return "the model data", ""
-    exps = [str(e).lower() for e in experiment_ids]
-    has_historical = "historical" in exps
-    has_ssp = any(e.startswith("ssp") for e in exps)
-    joined = " + ".join(exps)
-    plural = "s" if len(exps) > 1 else ""
-    subject = f"the selected {joined} scenario{plural} model data"
-    if has_historical and not has_ssp:
-        return subject, ', or include "ssp370" in the experiment_id'
-    if has_ssp and not has_historical:
-        return subject, ', or include "historical" in the experiment_id'
-    return subject, ""
-
-
 @register_processor("bias_adjust_model_to_station", priority=60)
 class BiasAdjustModelToStation(DataProcessor):
     """Bias-adjust gridded climate data to weather station locations using QDM.
@@ -400,25 +374,6 @@ class BiasAdjustModelToStation(DataProcessor):
             variable_id = variable_id[0] if variable_id else None
         return _VARIABLE_ID_TO_HDP_VARIABLE.get(variable_id, "tas")
 
-    @staticmethod
-    def _resolve_experiment_ids(context: Dict[str, Any]) -> Optional[list[str]]:
-        """Return the query's experiment_id(s) as a list, or None if absent.
-
-        Accepts the same flat / nested `context["query"]` shapes as
-        `_resolve_hdp_variable`.
-        """
-        context = context or {}
-        experiment_id = None
-        if isinstance(context.get("query"), dict):
-            experiment_id = context["query"].get("experiment_id")
-        if experiment_id is None:
-            experiment_id = context.get("experiment_id")
-        if isinstance(experiment_id, str):
-            return [experiment_id]
-        if isinstance(experiment_id, (list, tuple)) and experiment_id:
-            return [str(e) for e in experiment_id]
-        return None
-
     def _load_station_data(self, hdp_variable: str = "tas") -> xr.Dataset:
         """Load HDP station data from the HDP intake-esm catalog.
 
@@ -511,7 +466,6 @@ class BiasAdjustModelToStation(DataProcessor):
         gridded_da: xr.DataArray,
         historical_da: Optional[xr.DataArray] = None,
         station_names: Optional[list[str]] = None,
-        experiment_ids: Optional[list[str]] = None,
     ) -> xr.DataArray:
         """Apply Quantile Delta Mapping bias adjustment to model data.
 
@@ -541,9 +495,6 @@ class BiasAdjustModelToStation(DataProcessor):
             when `obs_da`/`gridded_da` are multi-station stacked arrays (whose
             `.name` is not station-identifying). Falls back to
             `str(obs_da.name)` when not provided.
-        experiment_ids : list[str], optional
-            Experiment(s) the model training data came from (e.g.
-            ["historical"] or ["historical", "ssp370"])
 
         Returns
         -------
@@ -614,35 +565,33 @@ class BiasAdjustModelToStation(DataProcessor):
             gridded_da_historical.shape,
         )
 
-        # QDM requires `ref` (obs) and `hist` (gridded historical) to have
-        # identical time coordinates (xsdba checks this with an elementwise
-        # comparison, which itself raises a confusing numpy broadcast error
-        # if the lengths differ). Align the two datasets to ensure they have
-        # the same time coordinates.
         # Record the model's own span (before aligning with obs) so error
-        # messages can say what the selected scenario(s) actually cover.
-        model_subject, scenario_suggestion = _describe_training_scenarios(
-            experiment_ids
-        )
+        # messages can say what the model data actually covers.
         model_has_data = gridded_da_historical.sizes.get("time", 0) > 0
         if model_has_data:
             model_desc = (
-                f"{model_subject} covers "
+                "the model data covers "
                 f"{str(gridded_da_historical.time.values[0])[:10]} to "
                 f"{str(gridded_da_historical.time.values[-1])[:10]} within "
                 f"reference_slice=({hist_start}, {hist_end})"
             )
         else:
             model_desc = (
-                f"{model_subject} has no timesteps within "
+                "the model data has no timesteps within "
                 f"reference_slice=({hist_start}, {hist_end})"
             )
         remedy = (
             f"Choose a different {_REQUIRED_TRAINING_YEARS}-year "
-            f"reference_slice within the model's and station's coverage"
-            f"{scenario_suggestion}."
+            f"reference_slice within the model's and station's coverage, or "
+            f"add the other scenario (historical or ssp370) to experiment_id "
+            f"so the model data spans the full reference_slice."
         )
 
+        # QDM requires `ref` (obs) and `hist` (gridded historical) to have
+        # identical time coordinates (xsdba checks this with an elementwise
+        # comparison, which itself raises a confusing numpy broadcast error
+        # if the lengths differ). Align the two datasets to ensure they have
+        # the same time coordinates.
         obs_da, gridded_da_historical = xr.align(
             obs_da, gridded_da_historical, join="inner"
         )
@@ -964,14 +913,6 @@ class BiasAdjustModelToStation(DataProcessor):
             gridded_stacked,
             historical_da=historical_stacked,
             station_names=station_names,
-            # With a separate historical_da (the dict path), training always
-            # uses the historical run alone, so the queried experiments say
-            # nothing about what was trained on.
-            experiment_ids=(
-                None
-                if historical_stacked is not None
-                else self._resolve_experiment_ids(context)
-            ),
         )
 
         # Keep 'station' as an actual dimension on a single data variable,

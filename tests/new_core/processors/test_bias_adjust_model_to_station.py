@@ -798,35 +798,6 @@ class TestBiasCorrectStationDataBiasAdjustment:
             proc._bias_adjust_model_data(obs_da, gr_da)
 
     @pytest.mark.advanced
-    @pytest.mark.parametrize(
-        "experiment_ids,scenario_text,suggestion",
-        [
-            (["historical"], "selected historical scenario", 'include "ssp370"'),
-            (["ssp370"], "selected ssp370 scenario", 'include "historical"'),
-        ],
-    )
-    def test_bias_adjust_model_data_error_suggests_missing_scenario(
-        self, experiment_ids, scenario_text, suggestion
-    ):
-        """The short-overlap error names the scenario the model data came
-        from and suggests adding the other one (historical <-> ssp370)."""
-        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (1991, 2020)})
-
-        times = pd.date_range("1991-01-01", "2014-12-31", freq="D")
-        obs_da = xr.DataArray(
-            np.random.rand(len(times)), dims=("time",), coords={"time": times}
-        )
-        obs_da.name = "obs"
-        obs_da.attrs["units"] = "K"
-        gr_da = obs_da.copy()
-        gr_da.name = "tas"
-
-        with pytest.raises(ValueError) as excinfo:
-            proc._bias_adjust_model_data(obs_da, gr_da, experiment_ids=experiment_ids)
-        assert scenario_text in str(excinfo.value)
-        assert suggestion in str(excinfo.value)
-
-    @pytest.mark.advanced
     def test_bias_adjust_model_data_raises_on_zero_overlap_with_model(self):
         """A reference_slice entirely outside the model's own coverage
         (zero overlap) must raise a clear ValueError rather than the
