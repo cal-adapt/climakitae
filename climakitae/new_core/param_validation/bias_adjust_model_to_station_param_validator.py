@@ -111,7 +111,8 @@ def validate_bias_adjustment_station_data_param(
     """Validate parameters for BiasAdjustModelToStation processor.
 
     This function validates all parameters required for station bias adjustment:
-    - Station selection (must exist in the HDP catalog, all in one network)
+    - Station selection (must exist in the HDP catalog; each station's network
+      must provide the requested variable)
     - Reference slice (optional; must span exactly 30 years if provided)
     - QDM parameters (window, nquantiles, group, kind)
     - Variable compatibility (currently only temperature variables supported)

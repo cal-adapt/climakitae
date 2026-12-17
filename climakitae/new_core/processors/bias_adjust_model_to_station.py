@@ -20,24 +20,24 @@ Examples
 --------
 >>> # Create processor for single station
 >>> processor = BiasAdjustModelToStation(
-...     stations=["ASOSAWOS_69007093217"],
-...     reference_slice=(1981, 2010)
+...     {"stations": ["ASOSAWOS_69007093217"], "reference_slice": (1981, 2010)}
 ... )
 >>> result = processor.execute(gridded_data, context)
 
 >>> # Legacy airport codes are also accepted for ASOSAWOS stations
 >>> processor = BiasAdjustModelToStation(
-...     stations=["KSAC"],
-...     reference_slice=(1981, 2010)
+...     {"stations": ["KSAC"], "reference_slice": (1981, 2010)}
 ... )
 >>> result = processor.execute(gridded_data, context)
 
 >>> # Multiple stations with custom bias adjustment parameters
 >>> processor = BiasAdjustModelToStation(
-...     stations=["ASOSAWOS_69007093217", "ASOSAWOS_72384023155"],
-...     reference_slice=(1981, 2010),
-...     window=60,  # 60-day window instead of default 90
-...     nquantiles=30  # 30 quantiles instead of default 20
+...     {
+...         "stations": ["ASOSAWOS_69007093217", "ASOSAWOS_72384023155"],
+...         "reference_slice": (1981, 2010),
+...         "window": 60,  # 60-day window instead of default 90
+...         "nquantiles": 30,  # 30 quantiles instead of default 20
+...     }
 ... )
 >>> result = processor.execute(gridded_data, context)
 
@@ -613,7 +613,8 @@ class BiasAdjustModelToStation(DataProcessor):
             valid_overlap.groupby("time.year").any(dim="time").sum(dim="year").compute()
         )
         if "sim" in years_with_overlap.dims:
-            # A station is only as usable as its worst-covered simulation
+            # Keep each station's lowest count across simulations, so the
+            # error lists one entry per station rather than per (station, sim)
             years_with_overlap = years_with_overlap.min("sim")
 
         short = years_with_overlap < _REQUIRED_TRAINING_YEARS
