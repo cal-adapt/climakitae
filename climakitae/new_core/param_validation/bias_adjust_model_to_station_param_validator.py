@@ -23,7 +23,7 @@ Examples
 >>> params = {
 ...     "stations": ["KSAC", "KSFO"],
 ...     "time_slice": (2030, 2060),
-...     "window": 90,
+...     "window": 2160,
 ...     "nquantiles": 20
 ... }
 >>> validate_bias_adjustment_station_data_param(params)
@@ -46,7 +46,6 @@ import logging
 from typing import Any, Dict
 
 import pandas as pd
-
 from climakitae.core.constants import HAS_TAS_NETWORKS, HAS_TDPS_NETWORKS, UNSET
 from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.param_validation.abc_param_validation import (
@@ -125,9 +124,8 @@ def validate_bias_adjustment_station_data_param(
         - historical_slice: dict, optional - Historical training period, as
           a dict with exactly one of {"time": (start_year, end_year)} or
           {"warming_level": gwl} (default: {"time": (1981, 2010)}); must
-          resolve to exactly 30 years. A "warming_level" historical_slice
-          cannot be combined with 'experiment_id' set on the main query.
-        - window: int, optional - Seasonal grouping window (default: 90)
+          resolve to exactly 30 years.
+        - window: int, optional - Seasonal grouping window (default: 2160)
         - nquantiles: int, optional - Number of quantiles (default: 20)
         - group: str, optional - Temporal grouping (default: "time.dayofyear")
         - kind: str, optional - Adjustment kind (default: "+")
@@ -153,7 +151,7 @@ def validate_bias_adjustment_station_data_param(
     --------
     >>> params = {
     ...     "stations": ["Sacramento (KSAC)"],
-    ...     "window": 90
+    ...     "window": 2160
     ... }
     >>> validate_bias_adjustment_station_data_param(params)
     True
@@ -186,6 +184,9 @@ def validate_bias_adjustment_station_data_param(
     # when we know the query is invalid
     if query is None:
         logger.debug("No query provided for cross-validation")
+        return False
+
+    if not _validate_no_clip(query):
         return False
 
     # Validate required keys
@@ -442,21 +443,24 @@ def _validate_historical_slice_experiment_id_compatibility(
         Historical training period spec (only dicts with a "warming_level"
         key trigger this check; anything else is a no-op).
     query : Dict[str, Any]
-        Full query dictionary. By the time processor validators see it,
-        unset keys (including an unset 'experiment_id') are already
-        stripped out (see `ParameterValidator._has_valid_processes`), so a
-        plain `None` default correctly means "not specified".
+        Full query dictionary. This is the raw query dict built by
+        `ClimateData` (not the UNSET-stripped `all_catalog_keys`) -- an
+        unset 'experiment_id' is present with the `UNSET` sentinel value
+        rather than absent or `None`, so `UNSET` is the correct default.
 
     Returns
     -------
     bool
         True if the combination is valid, False otherwise.
     """
-    if not isinstance(historical_slice, dict) or "warming_level" not in historical_slice:
+    if (
+        not isinstance(historical_slice, dict)
+        or "warming_level" not in historical_slice
+    ):
         return True
 
-    experiment_id = query.get("experiment_id", None)
-    if experiment_id is not None:
+    experiment_id = query.get("experiment_id", UNSET)
+    if experiment_id is not UNSET:
         msg = (
             f"\n\nhistorical_slice={{'warming_level': ...}} cannot be combined "
             f"with 'experiment_id' set on the main query (got "
@@ -484,7 +488,7 @@ def _validate_window(window: Any) -> bool:
     Parameters
     ----------
     window : Any
-        Window size in days.
+        Window size in hours.
 
     Returns
     -------
@@ -492,7 +496,7 @@ def _validate_window(window: Any) -> bool:
         True if window is valid, False otherwise.
     """
     if not isinstance(window, int):
-        msg = f"'window' must be an integer (days), got {type(window).__name__}"
+        msg = f"'window' must be an integer, got {type(window).__name__}"
         logger.warning(msg)
         return False
 
@@ -501,15 +505,28 @@ def _validate_window(window: Any) -> bool:
         logger.warning(msg)
         return False
 
-    if window > 365:
+    if window < 672:
         msg = (
-            f"'window' ({window} days) exceeds one year. "
-            f"Typical values are 30-90 days for seasonal grouping."
+            f"'window'={window} hours is shorter than recommended and will "
+            "overfit to the observations' day-to-day variability (i.e., inject "
+            "artificial day-to-day noise to the adjusted simulation data). "
+            "We recommend a window of at least 672 hours (+/- 14 days) "
+            "Re-run with an updated window or exercise caution when evaluating "
+            "these results!"
+        )
+        logger.warning(msg)
+        return True
+
+    if window > 8760:
+        msg = (
+            f"'window' ({window} hours) exceeds one year (8760 hours). "
+            "Typical values are 720-2160 hours (30-90 days) "
+            "for seasonal grouping."
         )
         logger.warning(msg)
         return False
 
-    logger.debug("Window validation passed: %d days", window)
+    logger.debug("Window validation passed: %d hours", window)
     return True
 
 
@@ -569,7 +586,7 @@ def _validate_group(group: Any) -> bool:
     if group not in valid_groups:
         msg = (
             f"'group' must be one of {valid_groups}, got '{group}'. "
-            f"'time.dayofyear' is recommended for daily data."
+            f"'time.dayofyear' is recommended."
         )
         logger.warning(msg)
         return False
@@ -636,8 +653,8 @@ def _validate_variable_compatibility(query: Dict[str, Any]) -> bool:
     # Handle both string and list inputs
     if isinstance(variable_id, str):
         variable_ids = [variable_id]
-    elif isinstance(variable_id, list):
-        variable_ids = variable_id
+    elif isinstance(variable_id, (list, tuple)):
+        variable_ids = list(variable_id)
     else:
         return True  # Unknown format, skip validation
 
@@ -652,6 +669,12 @@ def _validate_variable_compatibility(query: Dict[str, Any]) -> bool:
             f"(or 'tdps_derived') observations."
         )
         logger.warning(msg)
+        return False
+
+    if len(variable_ids) > 1:
+        logger.warning(
+            "Station bias adjustment does not support multi-variable queries."
+        )
         return False
 
     logger.debug("Variable compatibility check passed")
@@ -822,6 +845,35 @@ def _validate_scenario_resolution_compatibility(query: Dict[str, Any]) -> bool:
             return False
 
     logger.debug("Scenario-resolution compatibility validation passed")
+    return True
+
+
+def _validate_no_clip(query: Dict[str, Any]) -> bool:
+    """Reject station bias adjustment combined with the clip processor.
+
+    ``clip`` runs before ``bias_adjust_model_to_station`` and removes the grid
+    that bias adjustment needs to select the grid cell nearest each station.
+    Bias adjustment already subsets the data to the station locations.
+
+    Parameters
+    ----------
+    query : Dict[str, Any]
+        Full query dictionary containing the requested processes.
+
+    Returns
+    -------
+    bool
+        True if the query does not request ``clip``, False otherwise.
+    """
+    processes = query.get("processes") or {}
+    if "clip" in processes:
+        msg = (
+            "\n\nStation bias adjustment cannot be combined with 'clip'. "
+            "Bias adjustment selects the grid cell nearest each station, so "
+            "remove 'clip' from .processes().\n\n"
+        )
+        logger.warning(msg)
+        return False
     return True
 
 

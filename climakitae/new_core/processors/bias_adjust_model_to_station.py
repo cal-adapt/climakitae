@@ -35,8 +35,8 @@ Examples
 >>> # Multiple stations with custom bias adjustment parameters
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["ASOSAWOS_69007093217", "ASOSAWOS_72384023155"],
-...     historical_slice={"time": (1981, 2010)},
-...     window=60,  # 60-day window instead of default 90
+...     historical_slice=(1980, 2014),
+...     window=1440,  # 1440-hour (+/- 30 day) window instead of default 2160
 ...     nquantiles=30  # 30 quantiles instead of default 20
 ... )
 >>> result = processor.execute(gridded_data, context)
@@ -64,9 +64,6 @@ from typing import Any, Dict, Iterable, Optional, Tuple, Union
 
 import pandas as pd
 import xarray as xr
-from xsdba import Grouper
-from xsdba.adjustment import QuantileDeltaMapping
-
 from climakitae.core.constants import _NEW_ATTRS_KEY, UNSET
 from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.processors.abc_data_processor import (
@@ -76,6 +73,8 @@ from climakitae.new_core.processors.abc_data_processor import (
 from climakitae.util.unit_conversions import convert_units
 from climakitae.util.utils import get_closest_gridcell
 from climakitae.util.warming_levels import get_year_at_gwl
+from xsdba import Grouper
+from xsdba.adjustment import QuantileDeltaMapping
 
 # Module logger
 logger = logging.getLogger(__name__)
@@ -264,14 +263,14 @@ def _resolve_historical_slice(historical_slice: Any) -> Tuple[int, int]:
 
 @register_processor("bias_adjust_model_to_station", priority=60)
 class BiasAdjustModelToStation(DataProcessor):
-    """Bias-adjust gridded climate data to weather station locations using QDM.
+    """Bias-adjust hourly gridded climate data to weather station locations using QDM.
 
-    This processor applies Quantile Delta Mapping (QDM) bias adjustment to gridded
-    climate model data using historical observations from HDP (Historical Data
-    Platform) weather stations. The method corrects for systematic biases in
-    climate model output by matching the statistical distribution of model data
+    This processor applies Quantile Delta Mapping (QDM) bias adjustment to hourly
+    gridded climate model data using historical observations from HDP (Historical
+    Data Platform) weather stations. The method corrects for systematic biases in
+    climate model output by aligning the statistical distribution of model data
     to observed data during a historical training period, then applying these
-    corrections to future projections.
+    adjustment factors to future projections.
 
     The processor handles:
     - Loading HDP station observations from the HDP intake-esm catalog
@@ -299,13 +298,13 @@ class BiasAdjustModelToStation(DataProcessor):
         - {"warming_level": gwl} -- a Global Warming Level (e.g. 1.5),
           resolved to a 30-year period centered on the year it's reached
           (Historical ensemble mean, falling back to SSP 3-7.0 ensemble
-          mean if never reached historically). Cannot be combined with
-          `experiment_id` set on the main query.
+          mean if never reached historically).
         Default: {"time": (1981, 2010)}. Bare tuples are no longer
         accepted. Must resolve to a 30-year period that overlaps station
         record data.
     window : int, optional
-        Window size in days for seasonal grouping (default: 90, representing +/- 45 days)
+        Window size in hours for grouping (default: 2160, +/- 1080 hours). Used to pad
+        the group with data from adjacent groups. Default setting in days is 90 +/- 45 days.
     nquantiles : int, optional
         Number of quantiles for QDM training (default: 20)
     group : str, optional
@@ -325,7 +324,7 @@ class BiasAdjustModelToStation(DataProcessor):
         `__init__`), regardless of whether it was given as a "time" range
         or a "warming_level"
     window : int
-        Seasonal grouping window in days
+        Grouping window in hours
     nquantiles : int
         Number of quantiles for QDM
     group : str
@@ -374,7 +373,7 @@ class BiasAdjustModelToStation(DataProcessor):
                 30-year period that overlaps station record data. See the
                 class docstring for full details.
             - window : int, optional
-                Window size in days for seasonal grouping (default: 90)
+                Window size in hours for grouping (default: 2160)
             - nquantiles : int, optional
                 Number of quantiles for QDM (default: 20)
             - group : str, optional
@@ -393,7 +392,7 @@ class BiasAdjustModelToStation(DataProcessor):
         self.historical_slice = _resolve_historical_slice(
             value.get("historical_slice", {"time": (1981, 2010)})
         )
-        self.window = value.get("window", 90)
+        self.window = value.get("window", 2160)
         self.nquantiles = value.get("nquantiles", 20)
         self.group = value.get("group", "time.dayofyear")
         self.kind = value.get("kind", "+")
@@ -683,7 +682,7 @@ class BiasAdjustModelToStation(DataProcessor):
         station_label = ", ".join(station_names) if station_names else str(obs_da.name)
 
         # Create grouper for seasonal window
-        # Use 90 day window (+/- 45 days) to account for seasonality
+        # Use 2160 hour window (+/- 45 days) to account for seasonality
         grouper = Grouper(self.group, window=self.window)
         logger.debug("Created grouper: group=%s, window=%s", self.group, self.window)
 
@@ -1243,7 +1242,7 @@ class BiasAdjustModelToStation(DataProcessor):
             f"Station bias adjustment applied using Quantile Delta Mapping (QDM). "
             f"Stations: {station_list}. "
             f"Historical training period: {self.historical_slice[0]}-{self.historical_slice[1]}. "
-            f"QDM parameters: window={self.window} days, "
+            f"QDM parameters: window={self.window} hours, "
             f"nquantiles={self.nquantiles}, group='{self.group}', kind='{self.kind}'. "
             f"Observational data from HDP weather stations."
         )

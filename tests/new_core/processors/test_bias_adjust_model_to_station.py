@@ -12,7 +12,6 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
-
 from climakitae.new_core.processors.bias_adjust_model_to_station import (
     BiasAdjustModelToStation,
 )
@@ -32,7 +31,7 @@ class TestBiasCorrectStationDataInit:
         assert proc.stations == ["Sacramento (KSAC)"]
         # defaults
         assert proc.historical_slice == (1981, 2010)
-        assert proc.window == 90
+        assert proc.window == 2160
         assert proc.nquantiles == 20
         assert proc.group == "time.dayofyear"
         assert proc.kind == "+"
@@ -65,9 +64,7 @@ class TestBiasCorrectStationDataInit:
     def test_init_rejects_bare_tuple_historical_slice(self):
         """Bare tuples are no longer accepted -- must be wrapped in a dict."""
         with pytest.raises(ValueError, match="must be a dict"):
-            self.ProcClass(
-                {"stations": ["KSAC"], "historical_slice": (1981, 2010)}
-            )
+            self.ProcClass({"stations": ["KSAC"], "historical_slice": (1981, 2010)})
 
     @pytest.mark.parametrize(
         "historical_slice",
@@ -77,9 +74,7 @@ class TestBiasCorrectStationDataInit:
     def test_init_rejects_malformed_historical_slice_dict(self, historical_slice):
         """A dict with neither/both/unexpected keys is rejected."""
         with pytest.raises(ValueError):
-            self.ProcClass(
-                {"stations": ["KSAC"], "historical_slice": historical_slice}
-            )
+            self.ProcClass({"stations": ["KSAC"], "historical_slice": historical_slice})
 
     @patch(
         "climakitae.new_core.processors.bias_adjust_model_to_station.get_year_at_gwl"

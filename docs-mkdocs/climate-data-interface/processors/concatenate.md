@@ -11,6 +11,11 @@ Merge multiple climate datasets returned from a single catalog query by concaten
 
 The processor is invoked automatically when a query produces multiple datasets (e.g. multiple `source_id` values) and the user includes `"concat"` in `.processes({...})`. It dispatches to `_execute_gridded_concat` or `_execute_hdp_concat` based on the catalog type detected in the processing context.
 
+Multi-variable coverage is checked at retrieval, before this processor runs.
+A gridded member or HDP station is included only when it has every requested
+field, and fields are aligned to shared coordinates. `concat` does not relax
+these checks. See the [multi-variable design notes](https://github.com/cal-adapt/climakitae/blob/main/docs/design/multi-variable-queries.md) for details.
+
 ## Algorithm
 
 ```mermaid
@@ -96,7 +101,7 @@ stations = (ClimateData()
 - Input must be a collection (dict or iterable) of datasets/dataarrays. A single Dataset/DataArray is returned unchanged.
 - For the gridded path, each input dataset is expected to carry a `source_id` attribute, which becomes its label along the new dimension.
 - The HDP path uses a simpler concatenation that does not perform per-source attribute extraction.
-- Runs at priority **50** — after early refinement (filter, leap days, units, warming level) and before spatial clipping and time slicing, so the merged ensemble flows through the rest of the pipeline as a single object.
+- Runs at priority **50** — after early refinement (filter, leap days, `clip`, `derive_variables`, units, warming level) and before bias adjustment and time slicing, so the merged ensemble flows through the rest of the pipeline as a single object. `clip` therefore runs on each simulation before concatenation.
 
 ## See also
 

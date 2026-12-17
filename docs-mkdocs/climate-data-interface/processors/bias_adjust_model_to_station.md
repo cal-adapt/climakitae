@@ -37,7 +37,7 @@ The processor takes a **dict**:
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `stations` | `list[str]` | `[]` | HDP `station_id` values to bias-adjust against (e.g. `"ASOSAWOS_69007093217"`). Required for non-trivial use. |
-| `historical_slice` | `dict` | `{"time": (1981, 2010)}` | Bounds the QDM training window. Either `{"time": (start_year, end_year)}` (an explicit, literal 30-year period) or `{"warming_level": gwl}` (resolved to a 30-year period centered on the year `gwl` is reached -- the Historical ensemble mean if it exists, else the SSP 3-7.0 mean, else a `ValueError`). Must overlap each station's actual observational coverage, which varies per HDP station. Bare tuples are no longer accepted. `{"warming_level": ...}` cannot be combined with `experiment_id` set on the main query. |
+| `historical_slice` | `dict` | `{"time": (1981, 2010)}` | Bounds the QDM training window. Either `{"time": (start_year, end_year)}` (an explicit, literal 30-year period) or `{"warming_level": gwl}` (resolved to a 30-year period centered on the year `gwl` is reached -- the Historical ensemble mean if it exists, else the SSP 3-7.0 mean, else a `ValueError`). Must overlap each station's actual observational coverage, which varies per HDP station. Bare tuples are no longer accepted. |
 | `window` | `int` | `90` | Window size (days) for seasonal grouping in QDM. |
 | `nquantiles` | `int` | `20` | Number of quantiles for the QDM mapping. |
 | `group` | `str` | `"time.dayofyear"` | Temporal grouping passed to `xclim` QDM. |
@@ -50,6 +50,7 @@ The processor takes a **dict**:
 - **Time coverage**: The QDM training window is always bounded to `historical_slice` (default `{"time": (1981, 2010)}`), intersected with the model data's own coverage and the station's actual observational record. Note that only the *training* window is bounded this way — the bias-adjusted *output* always spans the full input time range and is never truncated by `historical_slice`. A GWL-based `historical_slice` (e.g. `{"warming_level": 1.5}`) always resolves to a 30-year window, but that window can land well outside present-day station coverage for GWLs not yet reached historically -- the requirement that at least 30 years of training data actually overlap is still enforced and raises a clear error if not met.
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
+- **Clipping**: Do not combine `clip` with this processor. `clip` (priority 2) runs first and removes the grid that this processor needs to select the closest grid cell to each station. Validation rejects a query that requests both processors. This processor already subsets the data to the station locations.
 
 ## Example
 
@@ -91,7 +92,7 @@ data = (ClimateData()
     .get())
 ```
 
-Training on a 30-year window centered on when a warming level is reached (no `experiment_id` may be set on the main query in this case):
+Training on a 30-year window centered on when a warming level is reached:
 
 ```python
 data = (ClimateData()

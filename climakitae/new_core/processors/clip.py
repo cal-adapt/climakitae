@@ -38,8 +38,10 @@ Clipping Modes
 
 Key Features
 ------------
-- **Smart Point Handling**: For point-based clipping, automatically searches for
-  the nearest gridcell with valid (non-NaN) data within expanding search radii
+- **Common-Cell Multi-Variable Selection**: For point-based multi-variable queries,
+  selects cells by coordinates and applicable land masks without inspecting measurements
+- **Single-Variable Fallback**: Retains the existing nearest-cell validity search and
+  neighborhood averaging behavior
 - **Efficient Multi-Point Processing**: Uses vectorized operations for multiple
   points to minimize computation time
 - **Duplicate Filtering**: Automatically removes duplicate gridcells when multiple
@@ -113,8 +115,8 @@ Examples
 Notes
 -----
 - The processor requires a DataCatalog to access predefined boundary data
-- Point-based clipping includes intelligent search for valid data within expanding
-  radii (0.01°, 0.05°, 0.1°, 0.2°, 0.5°) if the closest gridcell contains NaN values
+- Multi-variable point clipping selects a common coordinate cell for all variables and
+  preserves NaNs; single-variable clipping retains its validity-based fallback
 - Multi-point operations are optimized using vectorized calculations where possible
 - All clipping operations preserve the original data's coordinate reference system
 - Results include metadata about the clipping operation in the dataset attributes
@@ -141,16 +143,21 @@ from climakitae.new_core.processors.abc_data_processor import (
 )
 from climakitae.new_core.processors.processor_utils import is_station_identifier
 from climakitae.util.utils import (
+    _average_gridcells_preserve_coords,
+    _check_has_valid_data,
+    _get_spatial_dims,
+    _reduce_to_single_point,
+    _transform_coords_to_data_crs,
+    add_crs_to_downscaled_data,
     get_closest_gridcell,
     get_closest_gridcells,
-    add_crs_to_downscaled_data,
 )
 
 # Module logger
 logger = logging.getLogger(__name__)
 
 
-@register_processor("clip", priority=65)
+@register_processor("clip", priority=2)
 class Clip(DataProcessor):
     """
     Clip data based on spatial boundaries.
@@ -158,6 +165,8 @@ class Clip(DataProcessor):
     This processor supports single and multiple boundary clipping operations.
     By default, multiple boundaries are combined using union operations.
     Use the ``separated`` option to keep boundaries as separate dimensions.
+    For multi-variable point queries, all selected fields use one common
+    geographic cell; missing measurements do not affect cell selection.
 
     Parameters
     ----------
@@ -320,6 +329,22 @@ class Clip(DataProcessor):
         ],
         context: Dict[str, Any],
     ) -> Union[xr.Dataset, xr.DataArray, Iterable[Union[xr.Dataset, xr.DataArray]]]:
+        """Apply the configured spatial selection.
+
+        Parameters
+        ----------
+        result : xr.Dataset, xr.DataArray, or iterable
+            Data to clip.
+        context : dict
+            Query context, including requested variables for multi-variable
+            point selection.
+
+        Returns
+        -------
+        xr.Dataset, xr.DataArray, or iterable
+            Clipped data. Multi-variable point queries use a common selected
+            cell across all requested fields and preserve missing measurements.
+        """
         # Placeholder for data subsetting logic
         geom = UNSET
         match self.value:
@@ -411,10 +436,7 @@ class Clip(DataProcessor):
             case dict():
                 # Clip each dataset in the dictionary
                 if self.is_single_point:
-                    ret = {
-                        key: self._clip_data_to_point(value, self.lat, self.lon)
-                        for key, value in result.items()
-                    }
+                    ret = self._clip_dict_to_point(result, self.lat, self.lon)
                 elif self.is_multi_point:
                     ret = {
                         key: self._clip_data_to_points_as_mask(
@@ -538,11 +560,11 @@ class Clip(DataProcessor):
             if self.extract_points:
                 context[_NEW_ATTRS_KEY][
                     self.name
-                ] = f"""Process '{self.name}' applied to the data. Multi-point mask clipping was done: {len(self.point_list)} coordinate pairs were indexed to the grid, points without data were filled with 3x3 neighborhood average, then extracted along 'points' dimension: {self.point_list}."""
+                ] = f"""Process '{self.name}' applied to the data. Multi-point mask clipping was done: {len(self.point_list)} coordinate pairs were indexed to the grid, single-variable NaNs may use the 3x3 neighborhood fallback while multi-variable queries preserve NaNs, then extracted along 'points' dimension: {self.point_list}."""
             else:
                 context[_NEW_ATTRS_KEY][
                     self.name
-                ] = f"""Process '{self.name}' applied to the data. Multi-point mask clipping was done: {len(self.point_list)} coordinate pairs were indexed to the grid, points without data were filled with 3x3 neighborhood average, non-selected grid cells were set to NaN. Coordinates: {self.point_list}."""
+                ] = f"""Process '{self.name}' applied to the data. Multi-point mask clipping was done: {len(self.point_list)} coordinate pairs were indexed to the grid, single-variable NaNs may use the 3x3 neighborhood fallback while multi-variable queries preserve NaNs, non-selected grid cells were set to NaN. Coordinates: {self.point_list}."""
         elif self.separated:
             # Separated mode: boundaries are clipped individually along a dimension
             dim_name = self.dimension_name or "region"
@@ -654,12 +676,214 @@ class Clip(DataProcessor):
         )
 
     @staticmethod
+    def _is_multivariable_dataset(dataset: xr.Dataset | xr.DataArray) -> bool:
+        """Return whether a Dataset contains multiple measurement variables."""
+        if not isinstance(dataset, xr.Dataset):
+            return False
+        measurement_vars = set(dataset.data_vars) - {"landmask"}
+        return len(measurement_vars) > 1
+
+    @staticmethod
+    def _get_common_grid_index(
+        dataset: xr.Dataset, lat: float, lon: float
+    ) -> tuple[str, int, str, int] | None:
+        """Find the nearest coordinate cell, constrained by an explicit land mask."""
+        if "y" in dataset.dims and "x" in dataset.dims:
+            dim1, dim2 = "y", "x"
+            target1, target2 = lat, lon
+            data_crs = dataset.rio.crs
+            if data_crs is not None:
+                try:
+                    transformer = pyproj.Transformer.from_crs(
+                        "epsg:4326", data_crs, always_xy=True
+                    )
+                    target2, target1 = transformer.transform(lon, lat)
+                except (pyproj.exceptions.CRSError, ValueError):
+                    logger.warning(
+                        "Could not transform point coordinates to the grid CRS; "
+                        "using input coordinates."
+                    )
+        elif "lat" in dataset.dims and "lon" in dataset.dims:
+            dim1, dim2 = "lat", "lon"
+            target1, target2 = lat, lon
+        else:
+            logger.warning(
+                "Cannot select a common grid cell without x/y or lat/lon dimensions."
+            )
+            return None
+
+        coord1 = np.asarray(dataset[dim1].values)
+        coord2 = np.asarray(dataset[dim2].values)
+        if coord1.ndim != 1 or coord2.ndim != 1:
+            logger.warning("Common-cell selection requires 1D spatial axes.")
+            return None
+
+        nearest1 = int(np.abs(coord1 - target1).argmin())
+        nearest2 = int(np.abs(coord2 - target2).argmin())
+
+        if "landmask" not in dataset.coords and "landmask" not in dataset.data_vars:
+            return dim1, nearest1, dim2, nearest2
+
+        landmask = dataset["landmask"]
+        for dim in tuple(landmask.dims):
+            if dim not in (dim1, dim2):
+                landmask = landmask.isel({dim: 0})
+
+        if dim1 not in landmask.dims or dim2 not in landmask.dims:
+            logger.warning(
+                "Ignoring landmask because it does not share the dataset's "
+                "spatial dimensions."
+            )
+            return dim1, nearest1, dim2, nearest2
+
+        mask_values = np.asarray(landmask.transpose(dim1, dim2).values)
+        valid_cells = np.argwhere(np.isfinite(mask_values) & (mask_values == 1))
+        if valid_cells.size == 0:
+            logger.warning("No valid cells found in the explicit landmask.")
+            return None
+
+        distances = (coord1[valid_cells[:, 0]] - target1) ** 2 + (
+            coord2[valid_cells[:, 1]] - target2
+        ) ** 2
+        selected = valid_cells[int(distances.argmin())]
+        return dim1, int(selected[0]), dim2, int(selected[1])
+
+    @staticmethod
+    def _find_point_cells(
+        dataset: xr.Dataset | xr.DataArray, lat: float, lon: float
+    ) -> tuple[str, str, list[tuple[int, int]]] | None:
+        """Find the grid cells that a single-variable point clip selects.
+
+        Use the nearest cell if any sample has data. Otherwise, use the valid
+        cells in the 3x3 neighborhood. Return indices so other datasets on
+        the same grid can use the same selection.
+
+        Returns
+        -------
+        tuple of (str, str, list of tuple of int) or None
+            The spatial dimension names and the selected cell indices, or None
+            if no cell has valid data.
+        """
+        try:
+            dim1, dim2 = _get_spatial_dims(dataset)
+            target1, target2 = _transform_coords_to_data_crs(
+                dataset, lat, lon, dim1, dim2
+            )
+            idx1 = dataset[dim1].to_index().get_indexer([target1], method="nearest")[0]
+            idx2 = dataset[dim2].to_index().get_indexer([target2], method="nearest")[0]
+        except Exception:  # pylint: disable=broad-except
+            logger.debug("Could not find the nearest point cell", exc_info=True)
+            return None
+        if idx1 == -1 or idx2 == -1:
+            return None
+
+        def _is_valid(i: int, j: int) -> bool:
+            """Check the full cell only when the sample cannot confirm validity."""
+            cell = dataset.isel({dim1: i, dim2: j})
+            sample = _reduce_to_single_point(cell, dim1, dim2)
+            return _check_has_valid_data(sample) or _check_has_valid_data(cell)
+
+        if _is_valid(idx1, idx2):
+            return dim1, dim2, [(int(idx1), int(idx2))]
+
+        logger.info("Closest gridcell contains NaN values, searching nearby indices...")
+        cells = [
+            (i, j)
+            for i in range(idx1 - 1, idx1 + 2)
+            for j in range(idx2 - 1, idx2 + 2)
+            if 0 <= i < dataset.sizes[dim1]
+            and 0 <= j < dataset.sizes[dim2]
+            and _is_valid(i, j)
+        ]
+        if not cells:
+            logger.warning("No valid gridcells found in immediate 3x3 neighborhood")
+            return None
+        return dim1, dim2, cells
+
+    @staticmethod
+    def _select_point_cells(
+        dataset: xr.Dataset | xr.DataArray,
+        dim1: str,
+        dim2: str,
+        cells: list[tuple[int, int]],
+    ) -> xr.Dataset | xr.DataArray:
+        """Select one cell, or average several cells, from a dataset."""
+        if len(cells) == 1:
+            i, j = cells[0]
+            return dataset.isel({dim1: i, dim2: j})
+        averaged, _ = _average_gridcells_preserve_coords(
+            [dataset.isel({dim1: i, dim2: j}) for i, j in cells], dim1, dim2
+        )
+        return averaged
+
+    @staticmethod
+    def _same_spatial_grid(
+        first: xr.Dataset | xr.DataArray,
+        second: xr.Dataset | xr.DataArray,
+        dims: tuple[str, str],
+    ) -> bool:
+        """Return whether two datasets have identical spatial coordinates."""
+        return all(
+            dim in second.dims
+            and np.array_equal(
+                np.asarray(first[dim].values), np.asarray(second[dim].values)
+            )
+            for dim in dims
+        )
+
+    def _clip_dict_to_point(
+        self, result: Dict[str, xr.Dataset | xr.DataArray], lat: float, lon: float
+    ) -> Dict[str, xr.Dataset | xr.DataArray | None]:
+        """Clip each dataset to one point with one selection per grid.
+
+        ``clip`` runs before ``concat``, so each simulation is a separate key.
+        For single-variable data, find the point cells once for each spatial
+        grid and use them for all keys on that grid. This keeps one location
+        for all simulations, as when the selection ran after concatenation.
+        Multi-variable datasets use the nearest common cell, which is already
+        the same for all keys on a grid.
+        """
+        clipped: Dict[str, xr.Dataset | xr.DataArray | None] = {}
+        # Each entry is (reference dataset, dims, cells).
+        selections: list[tuple[Any, tuple[str, str], list[tuple[int, int]]]] = []
+        for key, value in result.items():
+            if self._is_multivariable_dataset(value) or not isinstance(
+                value, (xr.Dataset, xr.DataArray)
+            ):
+                clipped[key] = self._clip_data_to_point(value, lat, lon)
+                continue
+
+            selection = next(
+                (
+                    (dims, cells)
+                    for reference, dims, cells in selections
+                    if self._same_spatial_grid(reference, value, dims)
+                ),
+                None,
+            )
+            if selection is None:
+                found = self._find_point_cells(value, lat, lon)
+                if found is None:
+                    clipped[key] = self._clip_data_to_point(value, lat, lon)
+                    continue
+                dim1, dim2, cells = found
+                selection = ((dim1, dim2), cells)
+                selections.append((value, (dim1, dim2), cells))
+
+            (dim1, dim2), cells = selection
+            clipped[key] = self._select_point_cells(value, dim1, dim2, cells)
+        return clipped
+
+    @staticmethod
     def _clip_data_to_point(dataset: xr.DataArray | xr.Dataset, lat: float, lon: float):
         """
-        Clip data to the closest gridcell with valid data for a single point.
+        Clip data to a single point.
 
-        This method will search for the nearest gridcell that contains
-        non-NaN values rather than just the geographically closest point.
+        Multi-variable Datasets use the nearest coordinate cell, constrained by an
+        explicit landmask when available. They do not inspect measurements to move
+        away from NaNs. For single-variable inputs, the nearest cell is valid if
+        any sample has data. If every sample is NaN, this method returns the mean
+        of valid cells in the immediate 3x3 neighborhood, if any exist.
 
         Parameters
         ----------
@@ -677,22 +901,24 @@ class Clip(DataProcessor):
             or None if no valid gridcell found within search radius
         """
 
+        if isinstance(dataset, xr.Dataset) and Clip._is_multivariable_dataset(dataset):
+            selection = Clip._get_common_grid_index(dataset, lat, lon)
+            if selection is None:
+                return None
+            dim1, idx1, dim2, idx2 = selection
+            return dataset.isel({dim1: idx1, dim2: idx2})
+
         # First try the original method
         closest_gridcell = get_closest_gridcell(dataset, lat, lon, print_coords=False)
 
         if closest_gridcell is not None:
-            # Check if this gridcell has valid data (check first variable, first time step)
+            # The gridcell has no data (e.g. a water cell) only if every sample
+            # is NaN. One sample is not sufficient: an all-NaN slice (e.g. a
+            # warming level that a simulation does not reach) can be first.
             first_var = next(iter(closest_gridcell.data_vars))
             test_data = closest_gridcell[first_var]
 
-            # Identify spatial dimensions
             spatial_dims = [d for d in test_data.dims if d in ["x", "y", "lat", "lon"]]
-
-            # Get a sample data point (first time step, first sim if available)
-            # Reduce all non-spatial dimensions to a single point
-            for dim in test_data.dims:
-                if dim not in spatial_dims:
-                    test_data = test_data.isel({dim: 0})
 
             if not test_data.isnull().all():
                 # Log coordinates safely — not all selections will retain spatial dims
@@ -875,11 +1101,11 @@ class Clip(DataProcessor):
         dataset: xr.DataArray | xr.Dataset, point_list: list[tuple[float, float]]
     ):
         """
-        Clip data to multiple closest gridcells using efficient vectorized operations.
+        Clip data to multiple closest gridcells.
 
-        This method uses the efficient `get_closest_gridcells` function to find all
-        closest gridcells at once, then renames the dimension to 'closest_cell' for
-        consistency with the previous API.
+        Single-variable inputs use the vectorized `get_closest_gridcells` function.
+        Multi-variable Datasets select cells by coordinates and applicable landmasks,
+        then rename the point dimension to 'closest_cell'.
 
         Parameters
         ----------
@@ -898,6 +1124,45 @@ class Clip(DataProcessor):
             "Processing %d points ...",
             len(point_list),
         )
+
+        if isinstance(dataset, xr.Dataset) and Clip._is_multivariable_dataset(dataset):
+            selections = []
+            for point_index, (lat, lon) in enumerate(point_list):
+                selection = Clip._get_common_grid_index(dataset, lat, lon)
+                if selection is not None:
+                    selections.append((point_index, lat, lon, selection))
+
+            if not selections:
+                logger.warning(
+                    "No valid common gridcells found for the requested points."
+                )
+                return None
+
+            dim1, _, dim2, _ = selections[0][3]
+            result = dataset.isel(
+                {
+                    dim1: xr.DataArray(
+                        [selection[3][1] for selection in selections], dims="points"
+                    ),
+                    dim2: xr.DataArray(
+                        [selection[3][3] for selection in selections], dims="points"
+                    ),
+                }
+            ).rename({"points": "closest_cell"})
+            return result.assign_coords(
+                target_lats=(
+                    "closest_cell",
+                    [selection[1] for selection in selections],
+                ),
+                target_lons=(
+                    "closest_cell",
+                    [selection[2] for selection in selections],
+                ),
+                point_index=(
+                    "closest_cell",
+                    [selection[0] for selection in selections],
+                ),
+            )
 
         # Extract lat/lon arrays from point_list
         lats = [lat for lat, lon in point_list]
@@ -1061,8 +1326,11 @@ class Clip(DataProcessor):
         Apply a point-based mask to gridded data, preserving the grid structure.
 
         This method treats the list of lat/lon points as a spatial mask:
-        1. Index each lat/lon to the closest grid cell
-        2. For grid cells without valid data, fill with 3x3 neighborhood average
+        1. Index each lat/lon to the closest grid cell, constrained by an explicit
+           landmask when available
+        2. Preserve NaNs for multi-variable Datasets; for single-variable inputs,
+           fill selected cells that are NaN in every sample (e.g. water cells)
+           with the mean of the valid values in their 3x3 neighborhood
         3. Set all non-selected grid cells to NaN
         4. Return the masked gridded dataset
 
@@ -1100,6 +1368,7 @@ class Clip(DataProcessor):
             raise ValueError(
                 f"Cannot identify spatial dimensions. Dataset has dims: {dataset.dims}"
             )
+        multivariable = Clip._is_multivariable_dataset(dataset)
 
         # Get coordinate arrays
         lat_coords = dataset[lat_dim].values
@@ -1123,25 +1392,42 @@ class Clip(DataProcessor):
         lat_indices = []
         lon_indices = []
         valid_points = []
+        selected_point_coordinates = {}
 
         for lat, lon in point_list:
-            # Transform coordinates if needed
-            if needs_transform:
-                try:
-                    x_target, y_target = fwd_transformer.transform(lon, lat)
-                    lat_target, lon_target = y_target, x_target
-                except Exception:
-                    lat_target, lon_target = lat, lon
+            if multivariable:
+                selection = Clip._get_common_grid_index(dataset, lat, lon)
+                if selection is None:
+                    continue
+                selected_dim1, lat_idx, selected_dim2, lon_idx = selection
+                if (selected_dim1, selected_dim2) != (lat_dim, lon_dim):
+                    logger.warning(
+                        "Common-cell selection returned incompatible spatial dimensions."
+                    )
+                    continue
             else:
-                lat_target, lon_target = lat, lon
+                # Transform coordinates if needed
+                if needs_transform:
+                    try:
+                        x_target, y_target = fwd_transformer.transform(lon, lat)
+                        lat_target, lon_target = y_target, x_target
+                    except Exception:
+                        lat_target, lon_target = lat, lon
+                else:
+                    lat_target, lon_target = lat, lon
 
-            # Find nearest indices
-            lat_idx = np.abs(lat_coords - lat_target).argmin()
-            lon_idx = np.abs(lon_coords - lon_target).argmin()
+                # Find nearest indices
+                lat_idx = np.abs(lat_coords - lat_target).argmin()
+                lon_idx = np.abs(lon_coords - lon_target).argmin()
 
             lat_indices.append(lat_idx)
             lon_indices.append(lon_idx)
             valid_points.append((lat, lon))
+            selected_point_coordinates[(lat_idx, lon_idx)] = (lat, lon)
+
+        if not lat_indices:
+            logger.warning("No valid common gridcells found for the requested points.")
+            return None
 
         # Create unique set of (lat_idx, lon_idx) pairs to avoid duplicates
         unique_indices = list(set(zip(lat_indices, lon_indices)))
@@ -1151,114 +1437,58 @@ class Clip(DataProcessor):
             len(point_list),
         )
 
-        # Get a sample variable to check for NaN values and create mask
-        if isinstance(dataset, xr.Dataset):
-            first_var = next(iter(dataset.data_vars))
-            sample_data = dataset[first_var]
-        else:
-            sample_data = dataset
-
-        # Reduce to 2D for mask creation (take first time step, first simulation, etc.)
-        sample_2d = sample_data
-        for dim in list(sample_2d.dims):
-            if dim not in [lat_dim, lon_dim]:
-                sample_2d = sample_2d.isel({dim: 0})
-
-        # Compute if dask-backed (this is just 2D, so should be cheap)
-        if hasattr(sample_2d.data, "compute"):
-            sample_2d = sample_2d.compute()
-
-        # Create the point mask (True where we want data)
-        mask = np.zeros((len(lat_coords), len(lon_coords)), dtype=bool)
-        point_values_valid = np.zeros((len(lat_coords), len(lon_coords)), dtype=bool)
-
-        # Track which points need 3x3 averaging due to NaN at exact location
-        needs_averaging = []
-
-        for lat_idx, lon_idx in unique_indices:
-            # Check if this grid cell has valid data
-            cell_value = sample_2d.values[lat_idx, lon_idx]
-            if np.isnan(cell_value):
-                needs_averaging.append((lat_idx, lon_idx))
-            else:
-                point_values_valid[lat_idx, lon_idx] = True
-            mask[lat_idx, lon_idx] = True
-
-        logger.debug(
-            "%d points have valid data, %d need 3x3 averaging",
-            np.sum(point_values_valid),
-            len(needs_averaging),
-        )
-
-        # For points needing averaging, compute 3x3 neighborhood average
-        # We'll handle this by creating a filled version of the data
         lat_size = len(lat_coords)
         lon_size = len(lon_coords)
 
-        # Create xarray mask for broadcasting
-        mask_da = xr.DataArray(
-            mask,
-            dims=[lat_dim, lon_dim],
-            coords={lat_dim: lat_coords, lon_dim: lon_coords},
-        )
-
-        # Apply the mask - set non-selected cells to NaN
-        masked_data = dataset.where(mask_da)
-
-        # Handle points that need 3x3 averaging
-        if needs_averaging:
-            logger.info(
-                "Computing 3x3 neighborhood averages for %d points",
-                len(needs_averaging),
-            )
-
-            for lat_idx, lon_idx in needs_averaging:
-                # Define 3x3 neighborhood bounds
-                lat_min = max(0, lat_idx - 1)
-                lat_max = min(lat_size, lat_idx + 2)
-                lon_min = max(0, lon_idx - 1)
-                lon_max = min(lon_size, lon_idx + 2)
-
-                # Extract neighborhood
-                neighborhood = dataset.isel(
-                    {lat_dim: slice(lat_min, lat_max), lon_dim: slice(lon_min, lon_max)}
-                )
-
-                # Compute mean of valid cells in neighborhood
-                neighborhood_mean = neighborhood.mean(dim=[lat_dim, lon_dim])
-
-                # Insert the averaged value at the target location
-                # We need to do this for each variable if Dataset
-                if isinstance(masked_data, xr.Dataset):
-                    for var in masked_data.data_vars:
-                        # Create indexer for this specific cell
-                        masked_data[var].loc[
-                            {lat_dim: lat_coords[lat_idx], lon_dim: lon_coords[lon_idx]}
-                        ] = neighborhood_mean[var]
-                else:
-                    masked_data.loc[
-                        {lat_dim: lat_coords[lat_idx], lon_dim: lon_coords[lon_idx]}
-                    ] = neighborhood_mean
-
-        # Clip to bounding box of the selected points (with padding for context)
-        # This makes plotting and analysis more manageable
+        # Clip to bounding box of the selected points. The 1-cell padding keeps
+        # the 3x3 neighbors of every selected cell available for the NaN fill.
         selected_lat_indices = [idx[0] for idx in unique_indices]
         selected_lon_indices = [idx[1] for idx in unique_indices]
-
-        # Add 1-cell padding around bounding box for visualization context
         bbox_padding = 1
         lat_min_idx = max(0, min(selected_lat_indices) - bbox_padding)
         lat_max_idx = min(lat_size - 1, max(selected_lat_indices) + bbox_padding)
         lon_min_idx = max(0, min(selected_lon_indices) - bbox_padding)
         lon_max_idx = min(lon_size - 1, max(selected_lon_indices) + bbox_padding)
-
-        # Clip to bounding box
-        masked_data = masked_data.isel(
+        bbox_data = dataset.isel(
             {
                 lat_dim: slice(lat_min_idx, lat_max_idx + 1),
                 lon_dim: slice(lon_min_idx, lon_max_idx + 1),
             }
         )
+
+        mask = np.zeros((len(lat_coords), len(lon_coords)), dtype=bool)
+        for lat_idx, lon_idx in unique_indices:
+            mask[lat_idx, lon_idx] = True
+        mask = mask[lat_min_idx : lat_max_idx + 1, lon_min_idx : lon_max_idx + 1]
+        mask_da = xr.DataArray(
+            mask,
+            dims=[lat_dim, lon_dim],
+            coords={lat_dim: bbox_data[lat_dim], lon_dim: bbox_data[lon_dim]},
+        )
+
+        # Set non-selected cells to NaN
+        masked_data = bbox_data.where(mask_da)
+
+        if not multivariable:
+            # Single-variable inputs fill selected cells that are NaN in every
+            # sample (e.g. water cells) with the mean of the valid values in
+            # their 3x3 neighborhood. An all-NaN slice (e.g. a warming level
+            # that a simulation does not reach) does not make a cell NaN in
+            # every sample, and stays NaN because its neighbors are NaN too.
+            non_spatial_dims = [
+                d for d in bbox_data.dims if d not in (lat_dim, lon_dim)
+            ]
+            no_data_cells = bbox_data.isnull().all(dim=non_spatial_dims)
+            neighborhood_mean = bbox_data.rolling(
+                {lat_dim: 3, lon_dim: 3}, center=True, min_periods=1
+            ).mean()
+            masked_data = masked_data.fillna(
+                neighborhood_mean.where(no_data_cells).where(mask_da)
+            )
+            logger.debug(
+                "Filling selected cells with no data from 3x3 neighborhood means"
+            )
+
         logger.debug(
             "Clipped to bounding box: %s[%d:%d], %s[%d:%d]",
             lat_dim,
@@ -1286,23 +1516,24 @@ class Clip(DataProcessor):
             clipped_lat_coords = masked_data[lat_dim].values
             clipped_lon_coords = masked_data[lon_dim].values
 
-            # Create a mapping from (lat_idx, lon_idx) to the original point_list lat/lon
-            idx_to_latlon = {}
-            for lat, lon in point_list:
-                # Transform coordinates if needed (same logic as above)
-                if needs_transform:
-                    try:
-                        x_target, y_target = fwd_transformer.transform(lon, lat)
-                        lat_target, lon_target = y_target, x_target
-                    except Exception:
+            if multivariable:
+                idx_to_latlon = selected_point_coordinates
+            else:
+                # Create a mapping from grid indices to the original points.
+                idx_to_latlon = {}
+                for lat, lon in point_list:
+                    if needs_transform:
+                        try:
+                            x_target, y_target = fwd_transformer.transform(lon, lat)
+                            lat_target, lon_target = y_target, x_target
+                        except Exception:
+                            lat_target, lon_target = lat, lon
+                    else:
                         lat_target, lon_target = lat, lon
-                else:
-                    lat_target, lon_target = lat, lon
 
-                # Find nearest indices
-                lat_idx = np.abs(lat_coords - lat_target).argmin()
-                lon_idx = np.abs(lon_coords - lon_target).argmin()
-                idx_to_latlon[(lat_idx, lon_idx)] = (lat, lon)
+                    lat_idx = np.abs(lat_coords - lat_target).argmin()
+                    lon_idx = np.abs(lon_coords - lon_target).argmin()
+                    idx_to_latlon[(lat_idx, lon_idx)] = (lat, lon)
 
             for lat_idx, lon_idx in unique_indices:
                 target_grid_lat = lat_coords[lat_idx]
