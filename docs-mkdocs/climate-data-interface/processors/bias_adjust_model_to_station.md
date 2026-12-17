@@ -37,7 +37,7 @@ The processor takes a **dict**:
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `stations` | `list[str]` | `[]` | HDP `station_id` values to bias-adjust against (e.g. `"ASOSAWOS_69007093217"`). Required for non-trivial use. |
-| `historical_slice` | `tuple[int, int]` | `(1981, 2010)` | Years used to bound the QDM training window. Must overlap each station's actual observational coverage, which varies per HDP station. |
+| `historical_slice` | `dict` | `{"time": (1981, 2010)}` | Bounds the QDM training window. Either `{"time": (start_year, end_year)}` (an explicit, literal 30-year period) or `{"warming_level": gwl}` (resolved to a 30-year period centered on the year `gwl` is reached -- the Historical ensemble mean if it exists, else the SSP 3-7.0 mean, else a `ValueError`). Must overlap each station's actual observational coverage, which varies per HDP station. Bare tuples are no longer accepted. `{"warming_level": ...}` cannot be combined with `experiment_id` set on the main query. |
 | `window` | `int` | `90` | Window size (days) for seasonal grouping in QDM. |
 | `nquantiles` | `int` | `20` | Number of quantiles for the QDM mapping. |
 | `group` | `str` | `"time.dayofyear"` | Temporal grouping passed to `xclim` QDM. |
@@ -47,7 +47,7 @@ The processor takes a **dict**:
 
 - **Activity ID**: WRF (dynamical downscaling). LOCA2 already includes statistical bias adjustment at the watershed level and is not the intended input.
 - **Variable**: Designed for hourly `t2` (temperature, matched to HDP's `tas`) or `dew_point` (dewpoint, matched to HDP's `tdps`, or `tdps_derived` where `tdps` isn't available). Not every HDP network provides every variable — requesting a station from a network known not to provide the needed variable is rejected up front.
-- **Time coverage**: The QDM training window is always bounded to `historical_slice` (default 1981–2010), intersected with the model data's own coverage and the station's actual observational record. Note that only the *training* window is bounded this way — the bias-adjusted *output* always spans the full input time range and is never truncated by `historical_slice`.
+- **Time coverage**: The QDM training window is always bounded to `historical_slice` (default `{"time": (1981, 2010)}`), intersected with the model data's own coverage and the station's actual observational record. Note that only the *training* window is bounded this way — the bias-adjusted *output* always spans the full input time range and is never truncated by `historical_slice`. A GWL-based `historical_slice` (e.g. `{"warming_level": 1.5}`) always resolves to a 30-year window, but that window can land well outside present-day station coverage for GWLs not yet reached historically -- the requirement that at least 30 years of training data actually overlap is still enforced and raises a clear error if not met.
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
 
@@ -70,6 +70,44 @@ data = (ClimateData()
     .get())
 
 # Result: single data variable with a 'station' dimension, time-sliced to requested range.
+```
+
+Training on a literal historical period instead of the default:
+
+```python
+data = (ClimateData()
+    .catalog("cadcat")
+    .activity_id("WRF")
+    .institution_id("UCLA")
+    .variable_id("t2")
+    .table_id("1hr")
+    .grid_label("d03")
+    .processes({
+        "bias_adjust_model_to_station": {
+            "stations": ["KSAC"],
+            "historical_slice": {"time": (2000, 2029)},
+        },
+    })
+    .get())
+```
+
+Training on a 30-year window centered on when a warming level is reached (no `experiment_id` may be set on the main query in this case):
+
+```python
+data = (ClimateData()
+    .catalog("cadcat")
+    .activity_id("WRF")
+    .institution_id("UCLA")
+    .variable_id("t2")
+    .table_id("1hr")
+    .grid_label("d03")
+    .processes({
+        "bias_adjust_model_to_station": {
+            "stations": ["KSAC"],
+            "historical_slice": {"warming_level": 0.8},
+        },
+    })
+    .get())
 ```
 
 ## Code References
