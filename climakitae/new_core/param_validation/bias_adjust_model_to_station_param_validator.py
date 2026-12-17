@@ -112,7 +112,7 @@ def validate_bias_adjustment_station_data_param(
 
     This function validates all parameters required for station bias adjustment:
     - Station selection (must exist in the HDP catalog, all in one network)
-    - Reference slice (optional, must be valid years if provided)
+    - Reference slice (optional; must span exactly 30 years if provided)
     - QDM parameters (window, nquantiles, group, kind)
     - Variable compatibility (currently only temperature variables supported)
 
@@ -121,7 +121,7 @@ def validate_bias_adjustment_station_data_param(
     value : Any
         Dictionary containing station bias adjustment parameters. Expected keys:
         - stations: list[str] - Station names or codes (REQUIRED)
-        - reference_slice: tuple[int, int], optional - Historical training period (default: (1981, 2010)); the processor currently requires this to span exactly 30 years
+        - reference_slice: tuple[int, int], optional - 30-year QDM training window (default: (1981, 2010))
         - window: int, optional - Seasonal grouping window (default: 90)
         - nquantiles: int, optional - Number of quantiles (default: 20)
         - group: str, optional - Temporal grouping (default: "time.dayofyear")
@@ -345,7 +345,7 @@ def _validate_reference_slice(reference_slice: Any) -> bool:
     Parameters
     ----------
     reference_slice : Any
-        Historical training period tuple to validate.
+        (start_year, end_year) tuple to validate.
 
     Returns
     -------
@@ -357,7 +357,7 @@ def _validate_reference_slice(reference_slice: Any) -> bool:
         msg = (
             f"'reference_slice' must be a tuple of (start_year, end_year), "
             f"got {type(reference_slice).__name__}. "
-            f"Example: (1980, 2014)"
+            f"Example: (1981, 2010)"
         )
         logger.warning(msg)
         return False

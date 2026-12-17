@@ -46,10 +46,8 @@ class TestBiasCorrectStationDataInit:
         ids=["too_short", "too_long", "single_year"],
     )
     def test_init_accepts_non_30_year_reference_slice(self, reference_slice):
-        """Construction itself doesn't validate reference_slice's span;
-        that check is done at parameter-validation time (see
-        bias_adjust_model_to_station_param_validator.py's
-        TestValidateHistoricalSlice), not here or in execute()."""
+        """Construction doesn't check reference_slice's span; the
+        parameter validator does (see TestValidateReferenceSlice)."""
         proc = self.ProcClass(
             {"stations": ["KSAC"], "reference_slice": reference_slice}
         )
@@ -736,11 +734,8 @@ class TestBiasCorrectStationDataBiasAdjustment:
 
     @pytest.mark.advanced
     def test_bias_adjust_model_data_raises_on_short_training_window(self):
-        """Even with an exactly-30-year reference_slice, if the station's
-        own record doesn't fully span it, the resulting training window
-        falls short of 30 calendar years and must raise, distinct from
-        the zero-overlap cases above, where there's no overlap at all.
-        """
+        """A 30-year reference_slice that the station's record only partly
+        covers must raise."""
         proc = self.ProcClass(
             {"stations": ["KSAC"], "reference_slice": (1985, 2014)}  # 30 years
         )
@@ -769,12 +764,9 @@ class TestBiasCorrectStationDataBiasAdjustment:
 
     @pytest.mark.advanced
     def test_bias_adjust_model_data_attributes_shortfall_to_model(self):
-        """When the model data itself doesn't span reference_slice (e.g. a
-        historical run ending years before the requested window), the error
-        must name the model, not the station, as the limiting source. This
-        also covers the zero-overlap-with-model case, which previously
-        raised an unhandled IndexError instead of a clear ValueError.
-        """
+        """When the model data ends before reference_slice does (e.g. a
+        historical run ending in 2014), the error shows the model's span so
+        the user can see the model is the limiting source."""
         # reference_slice extends 15 years past the model's own coverage.
         proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (2000, 2029)})
 
@@ -799,10 +791,8 @@ class TestBiasCorrectStationDataBiasAdjustment:
 
     @pytest.mark.advanced
     def test_bias_adjust_model_data_raises_on_zero_overlap_with_model(self):
-        """A reference_slice entirely outside the model's own coverage
-        (zero overlap) must raise a clear ValueError rather than the
-        unhandled IndexError this used to produce.
-        """
+        """A reference_slice entirely outside the model's coverage must
+        raise a clear ValueError."""
         proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (2020, 2049)})
 
         obs_times = pd.date_range("1990-01-01", "2014-12-31", freq="D")

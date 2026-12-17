@@ -43,8 +43,8 @@ Examples
 
 Notes
 -----
-- The historical training period must be a 30-year period and must
-  overlap with the station's actual record
+- `reference_slice` must span exactly 30 years, and each station needs 30
+  years of data overlapping the model within it
 - Requested stations may span multiple HDP networks in a single call
 - Uses xclim's QuantileDeltaMapping for bias adjustment
 - Converts all data to noleap calendar for consistency
@@ -159,9 +159,8 @@ class BiasAdjustModelToStation(DataProcessor):
         "Sacramento (KSAC)") are also accepted and translated to their HDP
         ASOSAWOS `station_id` equivalent.
     reference_slice : tuple[int, int], optional
-        Start and end years for the historical training period. Default
-        to (1981, 2010). Must be a 30-year period that overlaps station
-        record data.
+        Start and end years of the 30-year QDM training window (default:
+        (1981, 2010)).
     window : int, optional
         Window size in days for seasonal grouping (default: 90, representing +/- 45 days)
     nquantiles : int, optional
@@ -177,8 +176,7 @@ class BiasAdjustModelToStation(DataProcessor):
     stations : list[str]
         Station names to process
     reference_slice : tuple[int, int]
-        Historical training period (default: 1981-2010); must span exactly
-        30 years
+        30-year QDM training window (default: 1981-2010)
     window : int
         Seasonal grouping window in days
     nquantiles : int
@@ -223,9 +221,8 @@ class BiasAdjustModelToStation(DataProcessor):
             - stations : list[str]
                 List of station names to process
             - reference_slice : tuple[int, int], optional
-                Start and end years for the historical training period.
-                Default to (1981, 2010). Must be a 30-year period that
-                overlaps station record data.
+                Start and end years of the 30-year QDM training window
+                (default: (1981, 2010)).
             - window : int, optional
                 Window size in days for seasonal grouping (default: 90)
             - nquantiles : int, optional
@@ -472,9 +469,8 @@ class BiasAdjustModelToStation(DataProcessor):
         This method performs the core bias adjustment by:
         1. Converting units to match gridded data
         2. Rechunking data (QDM requires unchunked time dimension)
-        3. Training QDM on a 30-year historical overlap period between the
-           station's actual observational record and the gridded
-           historical data
+        3. Training QDM on `reference_slice`, which must hold 30 years of
+           overlapping station and model data for every station
         4. Applying the correction to the full input data, so the output
            is not truncated to the training period
 
@@ -504,8 +500,9 @@ class BiasAdjustModelToStation(DataProcessor):
         Raises
         ------
         ValueError
-            If the resulting training window covers fewer than
-            `_REQUIRED_TRAINING_YEARS` calendar years.
+            If any station (or simulation) has fewer than
+            `_REQUIRED_TRAINING_YEARS` years of overlapping station and
+            model data within `reference_slice`.
         """
         logger.debug("=== Starting bias adjustment for station: %s ===", obs_da.name)
         # Avoid accessing .values for logging as it triggers computation
@@ -1068,8 +1065,7 @@ class BiasAdjustModelToStation(DataProcessor):
             - xr.DataArray with the climate variable
             - xr.Dataset (will extract first data variable)
             - Dict of Datasets/DataArrays (pre-concatenation)
-            Must have a time dimension overlapping the requested historical
-            training period and each station's actual observational coverage.
+            Must have a time dimension covering `reference_slice`.
         context : dict
             Processing context dictionary. Updated with information about the
             bias adjustment operation.
@@ -1088,9 +1084,8 @@ class BiasAdjustModelToStation(DataProcessor):
 
         Notes
         -----
-        - The resulting training window must still cover exactly 30
-          calendar years after intersecting with the model's and station's
-          own coverage; otherwise a ValueError is raised
+        - Each station needs 30 years of overlapping station and model data
+          within `reference_slice`; otherwise a ValueError is raised
         - Station observational coverage varies per HDP station
         - All data is converted to noleap calendar for consistency
         - Final output is time-sliced to the user's requested period
@@ -1116,7 +1111,7 @@ class BiasAdjustModelToStation(DataProcessor):
         """Update the context with information about the bias adjustment operation.
 
         This method adds metadata about the bias adjustment to the processing context,
-        documenting the stations processed, historical training period, and QDM parameters used.
+        documenting the stations processed, reference period, and QDM parameters used.
 
         Parameters
         ----------
@@ -1135,7 +1130,7 @@ class BiasAdjustModelToStation(DataProcessor):
         context[_NEW_ATTRS_KEY][self.name] = (
             f"Station bias adjustment applied using Quantile Delta Mapping (QDM). "
             f"Stations: {station_list}. "
-            f"Historical training period: {self.reference_slice[0]}-{self.reference_slice[1]}. "
+            f"Reference period: {self.reference_slice[0]}-{self.reference_slice[1]}. "
             f"QDM parameters: window={self.window} days, "
             f"nquantiles={self.nquantiles}, group='{self.group}', kind='{self.kind}'. "
             f"Observational data from HDP weather stations."

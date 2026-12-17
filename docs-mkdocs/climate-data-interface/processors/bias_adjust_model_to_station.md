@@ -37,7 +37,7 @@ The processor takes a **dict**:
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `stations` | `list[str]` | `[]` | HDP `station_id` values to bias-adjust against (e.g. `"ASOSAWOS_69007093217"`). Required for non-trivial use. |
-| `reference_slice` | `tuple[int, int]` | `(1981, 2010)` | Years used to bound the QDM training window. Must overlap each station's actual observational coverage, which varies per HDP station. |
+| `reference_slice` | `tuple[int, int]` | `(1981, 2010)` | Years bounding the QDM training window; must span exactly 30 years. Each station needs 30 years of data overlapping the model within it. |
 | `window` | `int` | `90` | Window size (days) for seasonal grouping in QDM. |
 | `nquantiles` | `int` | `20` | Number of quantiles for the QDM mapping. |
 | `group` | `str` | `"time.dayofyear"` | Temporal grouping passed to `xclim` QDM. |
@@ -47,7 +47,7 @@ The processor takes a **dict**:
 
 - **Activity ID**: WRF (dynamical downscaling). LOCA2 already includes statistical bias adjustment at the watershed level and is not the intended input.
 - **Variable**: Designed for hourly `t2` (temperature, matched to HDP's `tas`) or `dew_point` (dewpoint, matched to HDP's `tdps`, or `tdps_derived` where `tdps` isn't available). Not every HDP network provides every variable — requesting a station from a network known not to provide the needed variable is rejected up front.
-- **Time coverage**: The QDM training window is always bounded to `reference_slice` (default 1981–2010), intersected with the model data's own coverage and the station's actual observational record.
+- **Time coverage**: The QDM training window is `reference_slice` (default 1981–2010). If any station has fewer than 30 years of data overlapping the model in that window, a `ValueError` names the short stations.
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
 

@@ -380,7 +380,7 @@ class TestValidateStations:
         mock_get_legacy_metadata.assert_not_called()
 
 
-class TestValidateHistoricalSlice:
+class TestValidateReferenceSlice:
     """Test class for _validate_reference_slice function."""
 
     @pytest.mark.parametrize(
