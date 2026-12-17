@@ -8,6 +8,7 @@ coordinate-based, and point-based clipping.
 
 from unittest.mock import MagicMock, patch
 
+import dask
 import dask.array as da
 import geopandas as gpd
 import numpy as np
@@ -2666,6 +2667,42 @@ class TestClipDictToPointSharedSelection:
 
         fallback_spy.assert_called_once()
         np.testing.assert_allclose(result["a"]["tas"].values, [1.0, 1.0])
+
+    def test_no_data_search_reads_window_once(self):
+        """An all-NaN search computes twice at most: one sample, one window."""
+        values = da.full((2, 3, 3), np.nan, chunks=(1, 3, 3))
+        dataset = xr.Dataset(
+            {"tas": (("time", "lat", "lon"), values)},
+            coords={
+                "time": [0, 1],
+                "lat": [34.0, 35.0, 36.0],
+                "lon": [-120.0, -119.0, -118.0],
+            },
+        )
+        computes = []
+
+        def counting_scheduler(dsk, keys, **kwargs):
+            computes.append(1)
+            return dask.get(dsk, keys, **kwargs)
+
+        with (
+            dask.config.set(scheduler=counting_scheduler),
+            pytest.raises(ValueError, match="No data found at or near point"),
+        ):
+            Clip((35.0, -119.0)).execute({"a": dataset, "b": dataset.copy()}, {})
+
+        assert 0 < len(computes) <= 2
+
+    def test_nan_corner_cell_averages_valid_neighbors_inside_grid(self):
+        """At a grid corner, the window is clipped and indices map correctly."""
+        values = np.full((2, 3, 3), np.nan)
+        values[:, 0, 1] = [1.0, 2.0]
+        values[:, 1, 1] = [3.0, 4.0]
+        values[:, 2, 2] = [100.0, 100.0]  # outside the corner's window
+
+        result = Clip((34.0, -120.0)).execute({"a": self._dataset(values)}, {})
+
+        np.testing.assert_allclose(result["a"]["tas"].values, [2.0, 3.0])
 
 
 class TestClipDataToPointNaNSearchExpansion:

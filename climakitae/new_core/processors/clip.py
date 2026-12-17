@@ -122,7 +122,9 @@ Notes
 - Results include metadata about the clipping operation in the dataset attributes
 """
 
+import functools
 import logging
+import operator
 import os
 from typing import Any, Dict, Iterable, Union
 
@@ -775,6 +777,12 @@ class Clip(DataProcessor):
         cells in the 3x3 neighborhood. Return indices so other datasets on
         the same grid can use the same selection.
 
+        Validity is checked in at most two reads: one time step of the
+        nearest cell, then, only if that is NaN, every sample of the whole
+        3x3 window in a single compute. Cells in the window usually share
+        storage chunks, so one read of the window costs about the same as
+        one read of a single cell.
+
         Returns
         -------
         tuple of (str, str, list of tuple of int) or None
@@ -795,27 +803,54 @@ class Clip(DataProcessor):
         if idx1 == -1 or idx2 == -1:
             return None
 
-        def _is_valid(i: int, j: int) -> bool:
-            """Check the full cell only when the sample cannot confirm validity."""
-            cell = dataset.isel({dim1: i, dim2: j})
-            sample = _reduce_to_single_point(cell, dim1, dim2)
-            return _check_has_valid_data(sample) or _check_has_valid_data(cell)
-
-        if _is_valid(idx1, idx2):
+        # Fast path: one sample of the nearest cell. For a point with data
+        # this is the only read.
+        center = dataset.isel({dim1: idx1, dim2: idx2})
+        if _check_has_valid_data(_reduce_to_single_point(center, dim1, dim2)):
             return dim1, dim2, [(int(idx1), int(idx2))]
 
         logger.info("Closest gridcell contains NaN values, searching nearby indices...")
-        cells = [
-            (i, j)
-            for i in range(idx1 - 1, idx1 + 2)
-            for j in range(idx2 - 1, idx2 + 2)
-            if 0 <= i < dataset.sizes[dim1]
-            and 0 <= j < dataset.sizes[dim2]
-            and _is_valid(i, j)
-        ]
+        # Read the whole 3x3 window (smaller at the grid edges) once.
+        i0, j0 = max(int(idx1) - 1, 0), max(int(idx2) - 1, 0)
+        window = dataset.isel(
+            {dim1: slice(i0, int(idx1) + 2), dim2: slice(j0, int(idx2) + 2)}
+        )
+        has_data = Clip._window_has_data(window, dim1, dim2)
+
+        # The nearest cell may have data even though the sampled step is NaN.
+        # If so, keep the nearest cell alone.
+        if has_data[int(idx1) - i0, int(idx2) - j0]:
+            return dim1, dim2, [(int(idx1), int(idx2))]
+
+        cells = [(i0 + int(a), j0 + int(b)) for a, b in np.argwhere(has_data)]
         if not cells:
             logger.warning("No valid gridcells found in immediate 3x3 neighborhood")
         return dim1, dim2, cells
+
+    @staticmethod
+    def _window_has_data(
+        window: xr.Dataset | xr.DataArray, dim1: str, dim2: str
+    ) -> np.ndarray:
+        """Return a (dim1, dim2) boolean array: True where a cell has any data.
+
+        A cell has data if any variable has a non-null value at any index of
+        the non-spatial dimensions. All variables are reduced lazily and
+        computed together, so the window is read from storage once.
+        """
+        arrays = (
+            [window[var] for var in window.data_vars]
+            if isinstance(window, xr.Dataset)
+            else [window]
+        )
+        per_var = [
+            arr.notnull().any(dim=[d for d in arr.dims if d not in (dim1, dim2)])
+            for arr in arrays
+        ]
+        # Start from an all-False (dim1, dim2) grid, so variables without
+        # spatial dimensions broadcast over every cell.
+        no_data = xr.zeros_like(window[dim1] * window[dim2], dtype=bool)
+        combined = functools.reduce(operator.or_, per_var, no_data)
+        return np.asarray(combined.transpose(dim1, dim2).values, dtype=bool)
 
     @staticmethod
     def _select_point_cells(
