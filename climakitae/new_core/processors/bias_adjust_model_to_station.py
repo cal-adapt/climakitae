@@ -21,14 +21,14 @@ Examples
 >>> # Create processor for single station
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["ASOSAWOS_69007093217"],
-...     historical_slice=(1980, 2014)
+...     historical_slice={"time": (1981, 2010)}
 ... )
 >>> result = processor.execute(gridded_data, context)
 
 >>> # Legacy airport codes are also accepted for ASOSAWOS stations
 >>> processor = BiasAdjustModelToStation(
 ...     stations=["KSAC"],
-...     historical_slice=(1980, 2014)
+...     historical_slice={"time": (1981, 2010)}
 ... )
 >>> result = processor.execute(gridded_data, context)
 
@@ -41,11 +41,17 @@ Examples
 ... )
 >>> result = processor.execute(gridded_data, context)
 
+>>> # Training period expressed as a Global Warming Level instead of years
+>>> processor = BiasAdjustModelToStation(
+...     stations=["KSAC"],
+...     historical_slice={"warming_level": 1.5}
+... )
+>>> result = processor.execute(gridded_data, context)
+
 Notes
 -----
-- Requires gridded data to include the requested historical training period
-- Station observational coverage varies per HDP station; the historical
-  training period must overlap with the station's actual record
+- The historical training period must be a 30-year period and must
+  overlap with the station's actual record
 - Requested stations may span multiple HDP networks in a single call
 - Uses xclim's QuantileDeltaMapping for bias adjustment
 - Converts all data to noleap calendar for consistency
@@ -54,13 +60,10 @@ Notes
 
 import logging
 import re
-from typing import Any, Dict, Iterable, Optional, Union
+from typing import Any, Dict, Iterable, Optional, Tuple, Union
 
 import pandas as pd
 import xarray as xr
-from xsdba import Grouper
-from xsdba.adjustment import QuantileDeltaMapping
-
 from climakitae.core.constants import _NEW_ATTRS_KEY, UNSET
 from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.processors.abc_data_processor import (
@@ -69,6 +72,9 @@ from climakitae.new_core.processors.abc_data_processor import (
 )
 from climakitae.util.unit_conversions import convert_units
 from climakitae.util.utils import get_closest_gridcell
+from climakitae.util.warming_levels import get_year_at_gwl
+from xsdba import Grouper
+from xsdba.adjustment import QuantileDeltaMapping
 
 # Module logger
 logger = logging.getLogger(__name__)
@@ -125,6 +131,135 @@ _QDM_LOG_REFERENCE = (
     "for more info)"
 )
 
+_REQUIRED_TRAINING_YEARS = 30
+
+# Fixed +/- window (in years) used to turn a GWL-derived centered_year into
+# a (start_year, end_year) historical_slice, giving the required 30-year span.
+_GWL_HISTORICAL_SLICE_WINDOW = 15
+
+
+def _resolve_gwl_to_year_range(gwl: Union[int, float]) -> Tuple[int, int]:
+    """Resolve a Global Warming Level to a fixed +/-15-year (start, end) window.
+
+    Centers the window on the year the Historical ensemble mean first
+    reaches `gwl` (`get_year_at_gwl(gwl, ssp="all").loc["Historical", "Mean"]`).
+    If that GWL was never reached historically, falls back to the SSP 3-7.0
+    ensemble mean. If neither reaches it (by 2100), raises `ValueError` --
+    there is no further fallback.
+
+    Parameters
+    ----------
+    gwl : int | float
+        Global warming level in degrees C (e.g. 1.5).
+
+    Returns
+    -------
+    tuple[int, int]
+        (start_year, end_year), a 30-year span centered on the resolved year.
+
+    Raises
+    ------
+    ValueError
+        If `gwl` is never reached by 2100 under either the Historical or
+        SSP 3-7.0 ensemble mean trajectory.
+    """
+    years = get_year_at_gwl(gwl, ssp="all")
+    centered_year = years.loc["Historical", "Mean"]
+    if pd.isna(centered_year):
+        centered_year = years.loc["SSP 3-7.0", "Mean"]
+    if pd.isna(centered_year):
+        raise ValueError(
+            f"Could not resolve historical_slice for warming_level={gwl}: "
+            f"this GWL is never reached by 2100 under either the Historical "
+            f"or SSP 3-7.0 ensemble mean trajectory. Try a lower "
+            f"warming_level, or provide historical_slice={{'time': "
+            f"(start, end)}} directly."
+        )
+    centered_year = int(centered_year)
+    return (
+        centered_year - _GWL_HISTORICAL_SLICE_WINDOW,
+        centered_year + _GWL_HISTORICAL_SLICE_WINDOW - 1,
+    )
+
+
+def _resolve_historical_slice(historical_slice: Any) -> Tuple[int, int]:
+    """Resolve a historical_slice spec dict into a plain (start_year, end_year) tuple.
+
+    Accepts exactly one of:
+    - ``{"time": (start_year, end_year)}`` -- returned as given (as a
+      2-tuple). Years are NOT type/order/span-checked here; that remains
+      the param validator's job
+      (`bias_adjust_model_to_station_param_validator._validate_historical_slice`),
+      exactly as today's bare-tuple input was never checked at construction
+      time either.
+    - ``{"warming_level": gwl}`` (int | float) -- resolved via
+      `_resolve_gwl_to_year_range`.
+
+    Parameters
+    ----------
+    historical_slice : Any
+        The historical_slice value to resolve.
+
+    Returns
+    -------
+    tuple[int, int]
+        (start_year, end_year).
+
+    Raises
+    ------
+    ValueError
+        If `historical_slice` is not a dict, doesn't contain exactly one of
+        'time'/'warming_level' (or contains extra keys), if 'time' isn't a
+        2-element sequence, if 'warming_level' isn't a number, or if GWL
+        resolution fails (see `_resolve_gwl_to_year_range`).
+    """
+    if not isinstance(historical_slice, dict):
+        raise ValueError(
+            f"'historical_slice' must be a dict with exactly one of 'time' "
+            f"or 'warming_level' keys, got {type(historical_slice).__name__}. "
+            f"Bare tuples are no longer supported -- wrap yours, e.g. "
+            f"(1981, 2010) -> {{'time': (1981, 2010)}}."
+        )
+
+    has_time = "time" in historical_slice
+    has_gwl = "warming_level" in historical_slice
+    extra_keys = sorted(set(historical_slice) - {"time", "warming_level"})
+
+    if has_time and has_gwl:
+        raise ValueError(
+            "'historical_slice' must contain exactly one of 'time' or "
+            "'warming_level', not both."
+        )
+    if not has_time and not has_gwl:
+        raise ValueError(
+            "'historical_slice' must contain exactly one of 'time' or "
+            "'warming_level' keys. Example: {'time': (1981, 2010)} or "
+            "{'warming_level': 1.5}."
+        )
+    if extra_keys:
+        raise ValueError(
+            f"'historical_slice' contains unexpected key(s): {extra_keys}. "
+            f"Only 'time' or 'warming_level' are allowed."
+        )
+
+    if has_time:
+        time_value = historical_slice["time"]
+        if not isinstance(time_value, (tuple, list)) or len(time_value) != 2:
+            raise ValueError(
+                f"historical_slice['time'] must be a (start_year, end_year) "
+                f"tuple, got {time_value!r}."
+            )
+        start_year, end_year = time_value
+        return (start_year, end_year)
+
+    gwl = historical_slice["warming_level"]
+    if not isinstance(gwl, (int, float)) or isinstance(gwl, bool):
+        raise ValueError(
+            f"historical_slice['warming_level'] must be a number (int or "
+            f"float), got {type(gwl).__name__}."
+        )
+    return _resolve_gwl_to_year_range(gwl)
+
 
 @register_processor("bias_adjust_model_to_station", priority=60)
 class BiasAdjustModelToStation(DataProcessor):
@@ -157,8 +292,16 @@ class BiasAdjustModelToStation(DataProcessor):
         ["ASOSAWOS_69007093217"]). Legacy airport codes/names (e.g. "KSAC",
         "Sacramento (KSAC)") are also accepted and translated to their HDP
         ASOSAWOS `station_id` equivalent.
-    historical_slice : tuple[int, int], optional
-        Start and end years for historical training period (default: (1980, 2014))
+    historical_slice : dict, optional
+        Historical training period, as a dict with exactly one of:
+        - {"time": (start_year, end_year)} -- an explicit 30-year period.
+        - {"warming_level": gwl} -- a Global Warming Level (e.g. 1.5),
+          resolved to a 30-year period centered on the year it's reached
+          (Historical ensemble mean, falling back to SSP 3-7.0 ensemble
+          mean if never reached historically).
+        Default: {"time": (1981, 2010)}. Bare tuples are no longer
+        accepted. Must resolve to a 30-year period that overlaps station
+        record data.
     window : int, optional
         Window size in hours for grouping (default: 2160, +/- 1080 hours). Used to pad
         the group with data from adjacent groups. Default setting in days is 90 +/- 45 days.
@@ -175,7 +318,11 @@ class BiasAdjustModelToStation(DataProcessor):
     stations : list[str]
         Station names to process
     historical_slice : tuple[int, int]
-        Historical training period (default: 1980-2014)
+        Resolved historical training period, as a plain (start_year,
+        end_year) tuple (default: (1981, 2010)); must span exactly 30
+        years. Derived from the dict passed at construction (see
+        `__init__`), regardless of whether it was given as a "time" range
+        or a "warming_level"
     window : int
         Grouping window in hours
     nquantiles : int
@@ -219,8 +366,12 @@ class BiasAdjustModelToStation(DataProcessor):
             Configuration dictionary containing:
             - stations : list[str]
                 List of station names to process
-            - historical_slice : tuple[int, int], optional
-                Start and end years for historical training period (default: (1980, 2014))
+            - historical_slice : dict, optional
+                Historical training period, as a dict with exactly one of
+                {"time": (start_year, end_year)} or {"warming_level": gwl}.
+                Default to {"time": (1981, 2010)}. Must resolve to a
+                30-year period that overlaps station record data. See the
+                class docstring for full details.
             - window : int, optional
                 Window size in hours for grouping (default: 2160)
             - nquantiles : int, optional
@@ -238,7 +389,9 @@ class BiasAdjustModelToStation(DataProcessor):
 
         # Extract configuration parameters with defaults
         self.stations = value.get("stations", [])
-        self.historical_slice = value.get("historical_slice", (1980, 2014))
+        self.historical_slice = _resolve_historical_slice(
+            value.get("historical_slice", {"time": (1981, 2010)})
+        )
         self.window = value.get("window", 2160)
         self.nquantiles = value.get("nquantiles", 20)
         self.group = value.get("group", "time.dayofyear")
@@ -467,15 +620,18 @@ class BiasAdjustModelToStation(DataProcessor):
         obs_da: xr.DataArray,
         gridded_da: xr.DataArray,
         historical_da: Optional[xr.DataArray] = None,
+        station_names: Optional[list[str]] = None,
     ) -> xr.DataArray:
         """Apply Quantile Delta Mapping bias adjustment to model data.
 
         This method performs the core bias adjustment by:
         1. Converting units to match gridded data
         2. Rechunking data (QDM requires unchunked time dimension)
-        3. Training QDM on the historical overlap period between the station's
-           actual observational record and the gridded historical data
-        4. Applying correction to the input data
+        3. Training QDM on a 30-year historical overlap period between the
+           station's actual observational record and the gridded
+           historical data
+        4. Applying the correction to the full input data, so the output
+           is not truncated to the training period
 
         Note: Data must be in noleap calendar before calling this method.
         Calendar conversion is handled by _process_single_dataset.
@@ -489,11 +645,22 @@ class BiasAdjustModelToStation(DataProcessor):
         historical_da : xr.DataArray, optional
             Historical climate model data for training QDM (noleap calendar).
             If None, assumes gridded_da contains the historical period (legacy behavior).
+        station_names : list[str], optional
+            Station identifiers, used only to produce clearer error messages
+            when `obs_da`/`gridded_da` are multi-station stacked arrays (whose
+            `.name` is not station-identifying). Falls back to
+            `str(obs_da.name)` when not provided.
 
         Returns
         -------
         xr.DataArray
             Bias-adjusted data (noleap calendar)
+
+        Raises
+        ------
+        ValueError
+            If the resulting training window covers fewer than
+            `_REQUIRED_TRAINING_YEARS` calendar years.
         """
         logger.debug("=== Starting bias adjustment for station: %s ===", obs_da.name)
         # Avoid accessing .values for logging as it triggers computation
@@ -511,6 +678,8 @@ class BiasAdjustModelToStation(DataProcessor):
             obs_da.time.values[0],
             obs_da.time.values[-1],
         )
+
+        station_label = ", ".join(station_names) if station_names else str(obs_da.name)
 
         # Create grouper for seasonal window
         # Use 2160 hour window (+/- 45 days) to account for seasonality
@@ -532,27 +701,28 @@ class BiasAdjustModelToStation(DataProcessor):
         if historical_da is not None:
             historical_da = historical_da.chunk(chunks=dict(time=-1))
 
+        # Bound the training window to user-specified historical slice
+        hist_start, hist_end = self.historical_slice
+        training_slice = slice(f"{hist_start}-01-01", f"{hist_end}-12-31")
+
         if historical_da is not None:
             # Use provided historical data
-            # Slice to match obs data period
-            gridded_da_historical = historical_da.sel(
-                time=slice(str(obs_da.time.values[0]), str(obs_da.time.values[-1]))
-            )
+            gridded_da_historical = historical_da.sel(time=training_slice)
         else:
-            # Slice gridded data to match obs data period (legacy approach)
-            # This ensures we only use the overlapping historical period
-            gridded_da_historical = gridded_da.sel(
-                time=slice(str(obs_da.time.values[0]), str(obs_da.time.values[-1]))
-            )
+            # Legacy approach: bound gridded_da itself to historical_slice
+            gridded_da_historical = gridded_da.sel(time=training_slice)
 
         # Avoid accessing .values for logging
         logger.debug(
-            "Gridded historical shape: %s",
+            "Gridded historical shape after historical_slice=(%s, %s): %s",
+            hist_start,
+            hist_end,
             gridded_da_historical.shape,
         )
 
-        # Narrow obs data to roughly the gridded historical period first, so
-        # the alignment below only has to compare a similarly-sized range.
+        # Narrow obs data to roughly the (historical_slice-bounded) gridded
+        # historical period first, so the alignment below only has to
+        # compare a similarly-sized range.
         t_start = str(gridded_da_historical.time.values[0])
         t_end = str(gridded_da_historical.time.values[-1])
         obs_da = obs_da.sel(time=slice(t_start, t_end))
@@ -569,6 +739,16 @@ class BiasAdjustModelToStation(DataProcessor):
             "Final obs period shape: %s",
             obs_da.shape,
         )
+
+        n_training_years = len(pd.unique(gridded_da_historical["time"].dt.year.values))
+        if n_training_years < _REQUIRED_TRAINING_YEARS:
+            raise ValueError(
+                f"BiasAdjustModelToStation: station(s) {station_label} only "
+                f"have {n_training_years} year(s) of overlapping data "
+                f"({t_start} to {t_end}); {_REQUIRED_TRAINING_YEARS} are "
+                f"required. Choose a different "
+                f"{_REQUIRED_TRAINING_YEARS}-year historical_slice."
+            )
 
         # Check if data has a 'sim' dimension from concatenation
         # QDM must be trained and applied separately for each simulation
@@ -838,6 +1018,7 @@ class BiasAdjustModelToStation(DataProcessor):
             station_stacked,
             gridded_stacked,
             historical_da=historical_stacked,
+            station_names=station_names,
         )
 
         # Keep 'station' as an actual dimension on a single data variable,
@@ -1013,7 +1194,9 @@ class BiasAdjustModelToStation(DataProcessor):
 
         Notes
         -----
-        - Input data must overlap the requested historical training period
+        - The resulting training window must still cover exactly 30
+          calendar years after intersecting with the model's and station's
+          own coverage; otherwise a ValueError is raised
         - Station observational coverage varies per HDP station
         - All data is converted to noleap calendar for consistency
         - Final output is time-sliced to the user's requested period
