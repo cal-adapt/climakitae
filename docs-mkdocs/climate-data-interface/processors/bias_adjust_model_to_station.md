@@ -50,6 +50,7 @@ The processor takes a **dict**:
 - **Time coverage**: The QDM training window is `reference_slice` (default 1981–2010). If any station has fewer than 30 years of data overlapping the model in that window, a `ValueError` names the short stations.
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
+- **Clipping**: Do not combine `clip` with this processor. `clip` (priority 2) runs first and removes the grid that this processor needs to select the closest grid cell to each station. Validation rejects a query that requests both processors. This processor already subsets the data to the station locations.
 
 ## Example
 

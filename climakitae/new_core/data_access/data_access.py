@@ -35,6 +35,7 @@ import dask
 import geopandas as gpd
 import intake
 import intake_esm
+import numpy as np
 import pandas as pd
 import xarray as xr
 
@@ -565,9 +566,11 @@ class DataCatalog(dict):
         Parameters
         ----------
         query : dict
-            Query parameters for filtering data. The available parameters
-            depend on the catalog and may include items like 'variable',
-            'scenario', 'model', etc.
+            Query parameters for filtering data. Available parameters depend
+            on the catalog and include fields such as ``variable_id``,
+            ``experiment_id``, and ``source_id``. Internal multi-variable
+            metadata distinguishes requested outputs from catalog dependency
+            fields.
         catalog_key : str, optional
             The key identifying which catalog to query. If not provided,
             falls back to the deprecated instance attribute (for backward
@@ -577,11 +580,16 @@ class DataCatalog(dict):
         -------
         dict[str, xr.Dataset]
             The requested dataset(s) from the catalog, keyed by dataset identifiers.
+            Multi-variable retrieval keeps only simulations/members (or HDP
+            stations) with every requested field, aligned to shared
+            timestamps. Excluded members are logged.
 
         Raises
         ------
         ValueError
             If no catalog_key is provided and no default is available.
+            Multi-variable retrieval also raises when no member has every
+            requested field or the requested fields share no coordinates.
 
         Examples
         --------
@@ -603,10 +611,20 @@ class DataCatalog(dict):
         logger.info("Querying %s catalog", effective_key)
         logger.debug("Query parameters: %s", query)
 
-        # Strip internal metadata keys that shouldn't be passed to catalog search
-        # These are used internally for derived variable handling
-        internal_keys = {"_derived_variable", "_source_variables", "_catalog_key"}
-        search_query = {k: v for k, v in query.items() if k not in internal_keys}
+        multi_variable_query = bool(query.get("_multi_variable_query"))
+        hdp_field_query = effective_key == CATALOG_HDP and bool(
+            query.get("_hdp_variable_query")
+        )
+        search_query = {k: v for k, v in query.items() if not k.startswith("_")}
+        if hdp_field_query:
+            search_query.pop("variable_id", None)
+        if multi_variable_query:
+            catalog_variable_ids = query.get("_catalog_variable_ids")
+            if not catalog_variable_ids:
+                raise ValueError(
+                    "Multi-variable queries require at least one catalog variable."
+                )
+            search_query["variable_id"] = catalog_variable_ids
 
         logger.debug("Querying %s catalog with query: %s", effective_key, search_query)
 
@@ -631,21 +649,47 @@ class DataCatalog(dict):
             pass
 
         with dask.config.set(scheduler=scheduler_override):
-            result = (
-                self[effective_key]
-                .search(**search_query)
-                .to_dataset_dict(
-                    # Use consolidated=None for compatibility with both Zarr v2 and v3.
-                    # - True: requires consolidated metadata (fails on Zarr v3 without it)
-                    # - False: always reads metadata from individual arrays
-                    # - None: uses consolidated if available, falls back to individual reads
-                    zarr_kwargs={"consolidated": None},
-                    storage_options={"anon": True},
-                    progressbar=False,
+            if multi_variable_query:
+                result = self._open_complete_multi_variable_datasets(
+                    self[effective_key], search_query
                 )
-            )
+            else:
+                result = (
+                    self[effective_key]
+                    .search(**search_query)
+                    .to_dataset_dict(
+                        xarray_open_kwargs=(
+                            {"chunks": {}} if hdp_field_query else None
+                        ),
+                        # Use consolidated=None for compatibility with both Zarr v2 and v3.
+                        # - True: requires consolidated metadata (fails on Zarr v3 without it)
+                        # - False: always reads metadata from individual arrays
+                        # - None: uses consolidated if available, falls back to individual reads
+                        # Unaggregated HDP field reads may open NetCDF assets,
+                        # which reject Zarr-only options, so pass none there.
+                        zarr_kwargs=({} if hdp_field_query else {"consolidated": None}),
+                        storage_options={"anon": True},
+                        progressbar=False,
+                        aggregate=not hdp_field_query,
+                    )
+                )
         logger.info("Retrieved %d dataset(s) from catalog", len(result))
         logger.debug("Retrieved datasets: %s", list(result.keys()))
+
+        if hdp_field_query:
+            result = self._assemble_hdp_station_fields(result, query)
+        elif multi_variable_query:
+            # Derived outputs are calculated later by the derive_variables
+            # processor, after clipping, so return only the catalog fields.
+            catalog_variables = list(query.get("_catalog_variable_ids") or [])
+            for key, dataset in result.items():
+                missing = [v for v in catalog_variables if v not in dataset]
+                if missing:
+                    raise ValueError(
+                        f"Dataset {key!r} is missing requested catalog variables "
+                        f"{missing}. Returned {list(dataset.data_vars)}."
+                    )
+                result[key] = dataset[catalog_variables]
 
         # For HDP data, rename station coordinate to station_id for consistency
         if effective_key == CATALOG_HDP:
@@ -653,254 +697,324 @@ class DataCatalog(dict):
                 result[key] = result[key].rename({"station": "station_id"})
                 logger.debug("Renamed station → station_id for dataset %s", key)
 
-        # Apply derived variable computation if requested. If the intake-esm
-        # registry was attached it may already have computed the derived
-        # variable during `to_dataset_dict`. Avoid blindly re-applying the
-        # derived function to prevent double-computation and accidental
-        # removal of source variables.
-        derived_var = query.get("_derived_variable")
-        if derived_var:
-            # Check if derived variable was already computed. The variable may
-            # exist under the registered name OR the user's function may have
-            # created a variable with a different name. We detect this by
-            # checking if dependencies are missing (indicating the function ran).
-            source_vars_from_query = query.get("_source_variables") or []
-
-            def _should_skip_application(ds, derived_name, source_vars):
-                """Determine if derived variable application should be skipped.
-
-                Returns True if:
-                - The derived variable already exists by exact name, OR
-                - ALL source dependencies are missing (indicating drop_dependencies=True
-                  ran and cleaned them up after computation)
-
-                Returns False if some but not all source vars are missing and the
-                derived variable is also absent — this means the catalog returned an
-                incomplete dataset (e.g. u10/v10 don't exist at the requested
-                table_id), not that the function already ran.
-                """
-                # Exact match - derived variable exists
-                if derived_name in ds.data_vars:
-                    return True, "exact_match"
-
-                if source_vars:
-                    missing_deps = [v for v in source_vars if v not in ds.data_vars]
-                    if missing_deps:
-                        # All deps gone + derived var absent → function ran and dropped them
-                        if len(missing_deps) == len(source_vars):
-                            return True, f"missing_deps:{missing_deps}"
-                        # Partial deps missing + derived var absent → incomplete retrieval
-                        logger.warning(
-                            "Derived variable '%s' cannot be computed: source variables "
-                            "%s were not retrieved from the catalog. Check that all "
-                            "required variables exist at the requested table_id/resolution.",
-                            derived_name,
-                            missing_deps,
-                        )
-                        return False, f"incomplete_retrieval:{missing_deps}"
-
-                return False, None
-
-            try:
-                skip_reasons = {}
-                for key, ds in result.items():
-                    should_skip, reason = _should_skip_application(
-                        ds, derived_var, source_vars_from_query
-                    )
-                    skip_reasons[key] = (should_skip, reason)
-
-                all_skip = all(skip for skip, _ in skip_reasons.values())
-            except Exception:
-                all_skip = False
-                skip_reasons = {}
-
-            if all_skip:
-                # Log detailed reason for skipping
-                for key, (_, reason) in skip_reasons.items():
-                    if reason == "exact_match":
-                        logger.debug(
-                            "Derived variable '%s' already exists in dataset %s",
-                            derived_var,
-                            key,
-                        )
-                    elif reason and reason.startswith("missing_deps"):
-                        # Warn if variable name doesn't match but function ran
-                        logger.debug(
-                            "Derived variable '%s' not found by name in dataset %s, "
-                            "but dependencies are missing (%s) - assuming function already ran. "
-                            "Consider naming your output variable to match the registered name.",
-                            derived_var,
-                            key,
-                            reason,
-                        )
-                logger.debug(
-                    "Skipping derived variable '%s' re-application for all datasets",
-                    derived_var,
-                )
-            else:
-                result = self._apply_derived_variable(result, derived_var)
-
-            # Post-retrieval fallback: ensure derived variable has spatial metadata
-            # (CRS or grid_mapping). Intake-esm or the wrapped function may not
-            # always successfully copy CRS metadata (name mismatches or upstream
-            # behavior). If the derived variable exists but lacks CRS/grid_mapping,
-            # attempt to copy metadata from source variables listed in the query
-            # or from the registry metadata as a fallback.
-            try:
-                from climakitae.new_core.derived_variables.registry import (
-                    get_derived_variable_info,
-                    preserve_spatial_metadata,
-                )
-
-                source_vars_from_query = query.get("_source_variables") or []
-
-                for key, ds in list(result.items()):
-                    if derived_var not in ds.data_vars:
-                        # nothing to do for this dataset
-                        continue
-
-                    da = ds[derived_var]
-                    has_crs = False
-                    try:
-                        if hasattr(da, "rio") and da.rio.crs is not None:
-                            has_crs = True
-                    except Exception:
-                        has_crs = False
-
-                    has_grid_mapping = bool(da.attrs.get("grid_mapping"))
-
-                    if has_crs or has_grid_mapping:
-                        # metadata present
-                        continue
-
-                    # Determine candidate source variables
-                    candidates = (
-                        list(source_vars_from_query) if source_vars_from_query else []
-                    )
-                    if not candidates:
-                        info = get_derived_variable_info(derived_var)
-                        if info:
-                            candidates = list(info.depends_on)
-
-                    # Pick the first source var present in the dataset
-                    source_var = None
-                    for sv in candidates:
-                        if sv in ds:
-                            source_var = sv
-                            break
-
-                    if source_var:
-                        try:
-                            preserve_spatial_metadata(ds, derived_var, source_var)
-                            logger.debug(
-                                "Post-retrieval: preserved metadata for '%s' in dataset %s from '%s'",
-                                derived_var,
-                                key,
-                                source_var,
-                            )
-                        except Exception as e:
-                            logger.debug(
-                                "Post-retrieval: failed to preserve metadata for '%s' in dataset %s: %s",
-                                derived_var,
-                                key,
-                                e,
-                            )
-                    else:
-                        logger.debug(
-                            "Post-retrieval: no source variable available to preserve metadata for '%s' in dataset %s",
-                            derived_var,
-                            key,
-                        )
-            except Exception:
-                # Be defensive: failures here should not bring down data retrieval.
-                logger.debug(
-                    "Derived-variable post-retrieval metadata fallback failed",
-                    exc_info=True,
-                )
-
         # Not all cadcat datasets have CRS attached. If CRS is not found, it will be added here.
-        # This will also add a CRS to derived datasets that could not copy spatial metadata
         if effective_key == CATALOG_CADCAT:
             for key, ds in result.items():
                 result[key] = add_crs_to_downscaled_data(ds)
 
         return result
 
-    def _apply_derived_variable(
-        self, datasets: Dict[str, xr.Dataset], derived_var_name: str
+    def get_hdp_observation_fields(
+        self, query: Optional[Dict[str, Any]] = None
+    ) -> list[str]:
+        """Discover time-varying HDP observation fields from representative assets.
+
+        A representative station is inspected for each selected network, or one
+        station per network when no network is selected. If station IDs are
+        specified, every selected station is inspected.
+
+        Parameters
+        ----------
+        query : dict, optional
+            Current user selections, including optional ``network_id`` and
+            ``station_id`` filters.
+
+        Returns
+        -------
+        list[str]
+            Sorted observation variable names present in the selected assets.
+        """
+        query = query or {}
+        catalog_df = self.hdp.df
+        selected = catalog_df
+
+        network_id = query.get("network_id", UNSET)
+        if network_id is not UNSET and "network_id" in selected.columns:
+            network_ids = (
+                network_id if isinstance(network_id, (list, tuple)) else [network_id]
+            )
+            selected = selected[selected["network_id"].isin(network_ids)]
+
+        station_id = query.get("station_id", UNSET)
+        inspect_all_stations = station_id is not UNSET
+        if inspect_all_stations and "station_id" in selected.columns:
+            station_ids = (
+                station_id if isinstance(station_id, (list, tuple)) else [station_id]
+            )
+            selected = selected[selected["station_id"].isin(station_ids)]
+        elif "network_id" in selected.columns:
+            selected = selected.groupby("network_id", sort=False).head(1)
+        else:
+            selected = selected.head(1)
+
+        fields = set()
+        for _, record in selected.iterrows():
+            station_catalog = self.hdp.search(
+                network_id=record["network_id"],
+                station_id=record["station_id"],
+            )
+            station_datasets = station_catalog.to_dataset_dict(
+                xarray_open_kwargs={"chunks": {}},
+                storage_options={"anon": True},
+                progressbar=False,
+                aggregate=False,
+            )
+            for dataset in station_datasets.values():
+                fields.update(
+                    name
+                    for name, variable in dataset.data_vars.items()
+                    if "time" in variable.dims and not name.startswith("_")
+                )
+
+        return sorted(fields)
+
+    def _assemble_hdp_station_fields(
+        self, datasets: Dict[str, xr.Dataset], query: Dict[str, Any]
     ) -> Dict[str, xr.Dataset]:
-        """Apply a derived variable function to all datasets.
+        """Select requested HDP fields and align their station-level timestamps.
 
         Parameters
         ----------
         datasets : dict[str, xr.Dataset]
-            Dictionary of datasets to apply the derived variable to.
-        derived_var_name : str
-            Name of the derived variable to compute.
+            Unaggregated datasets returned by intake-esm.
+        query : dict
+            Query metadata containing the ordered requested HDP fields.
 
         Returns
         -------
         dict[str, xr.Dataset]
-            Dictionary of datasets with the derived variable computed.
+            Datasets for stations containing every requested field.
 
+        Raises
+        ------
+        ValueError
+            If no station contains every requested field or a complete station
+            has no timestamps shared by all requested fields.
         """
-        from climakitae.new_core.derived_variables import list_derived_variables
-
-        derived_vars = list_derived_variables()
-        if derived_var_name not in derived_vars:
-            logger.warning(
-                "Derived variable '%s' not found in registry", derived_var_name
+        requested_fields = query.get("_hdp_requested_fields") or []
+        if not requested_fields:
+            raise ValueError(
+                "HDP field selection requires at least one requested field."
             )
-            return datasets
 
-        info = derived_vars[derived_var_name]
-        func = info.func
-        depends_on = info.depends_on
-
-        logger.info("Computing derived variable '%s'", derived_var_name)
-        for key in datasets:
-            ds = datasets[key]
-
-            # Check if intake-esm already computed the derived variable
-            if derived_var_name in ds.data_vars:
-                logger.debug(
-                    "Derived variable '%s' already exists in dataset %s (computed by intake-esm)",
-                    derived_var_name,
-                    key,
+        station_assets = {}
+        for dataset_key, dataset in datasets.items():
+            station_id = dataset.attrs.get("intake_esm_attrs:station_id")
+            if station_id is None and "station" in dataset.coords:
+                station_values = dataset["station"].values
+                if len(station_values) == 1:
+                    station_id = station_values[0]
+            if isinstance(station_id, np.generic):
+                station_id = station_id.item()
+            if station_id is None:
+                raise ValueError(
+                    f"Cannot select HDP observation fields: missing station_id "
+                    f"metadata in dataset {dataset_key!r}."
                 )
-                continue
+            station_id = str(station_id)
+            station_assets.setdefault(station_id, []).append((dataset_key, dataset))
 
-            # Check if dependencies are missing - this indicates the function
-            # already ran (with drop_dependencies=True) but created a variable
-            # with a different name than registered. Skip to avoid crash.
-            missing_deps = [v for v in depends_on if v not in ds.data_vars]
-            if missing_deps:
+        diagnostics = {"stations": {}}
+        selected_datasets = {}
+        for station_id, assets in station_assets.items():
+            field_datasets = {}
+            missing_fields = []
+            for field in requested_fields:
+                field_sources = [
+                    dataset[[field]]
+                    for _, dataset in assets
+                    if field in dataset.data_vars and "time" in dataset[field].dims
+                ]
+                if not field_sources:
+                    missing_fields.append(field)
+                elif len(field_sources) == 1:
+                    field_datasets[field] = field_sources[0]
+                else:
+                    field_datasets[field] = xr.concat(field_sources, dim="time").sortby(
+                        "time"
+                    )
+            if missing_fields:
                 logger.warning(
-                    "Cannot compute derived variable '%s' for dataset %s: "
-                    "missing dependencies %s. This may indicate the function "
-                    "already ran but created a variable with a different name. "
-                    "Consider naming your output variable to match '%s'.",
-                    derived_var_name,
-                    key,
-                    missing_deps,
-                    derived_var_name,
+                    "Excluding HDP station %s: missing requested observation fields %s.",
+                    station_id,
+                    missing_fields,
                 )
+                diagnostics["stations"][station_id] = {
+                    "status": "excluded",
+                    "missing_fields": missing_fields,
+                }
                 continue
 
-            try:
-                # The registered function should add the derived variable to the dataset
-                datasets[key] = func(ds)
-                logger.debug("Computed '%s' for dataset %s", derived_var_name, key)
-            except Exception as e:
-                logger.error(
-                    "Failed to compute derived variable '%s' for dataset %s: %s",
-                    derived_var_name,
-                    key,
-                    e,
+            common_times = field_datasets[requested_fields[0]]["time"].values
+            for field in requested_fields[1:]:
+                common_times = np.intersect1d(
+                    common_times, field_datasets[field]["time"].values
                 )
-                raise
+            if not len(common_times):
+                raise ValueError(
+                    f"HDP station {station_id!r} has no timestamps shared by "
+                    f"requested fields {requested_fields}."
+                )
 
-        return datasets
+            trimmed_counts = {
+                field: int(
+                    field_datasets[field][field].sizes["time"] - len(common_times)
+                )
+                for field in requested_fields
+            }
+            if any(trimmed_counts.values()):
+                logger.warning(
+                    "Trimming HDP station %s to %d timestamps shared by fields %s.",
+                    station_id,
+                    len(common_times),
+                    requested_fields,
+                )
+            diagnostics["stations"][station_id] = {
+                "status": "included",
+                "common_timestamp_count": int(len(common_times)),
+                "trimmed_timestamp_counts": trimmed_counts,
+            }
+            aligned_fields = [
+                field_datasets[field].sel(time=common_times)
+                for field in requested_fields
+            ]
+            try:
+                assembled = xr.merge(
+                    aligned_fields,
+                    join="exact",
+                    compat="equals",
+                    combine_attrs="override",
+                )
+            except ValueError as exc:
+                raise ValueError(
+                    f"HDP station {station_id!r} has incompatible coordinates "
+                    "across requested fields."
+                ) from exc
+            assembled.attrs = dict(assets[0][1].attrs)
+            dataset_key = assets[0][0]
+            selected_datasets[dataset_key] = assembled[requested_fields]
+
+        if not selected_datasets:
+            raise ValueError(
+                "No HDP stations contain all requested observation fields "
+                f"{requested_fields}. Diagnostics: {json.dumps(diagnostics)}"
+            )
+
+        diagnostics_json = json.dumps(diagnostics)
+        for dataset_key, dataset in selected_datasets.items():
+            dataset.attrs = {
+                **dataset.attrs,
+                "multi_variable_diagnostics": diagnostics_json,
+            }
+        return selected_datasets
+
+    def _open_complete_multi_variable_datasets(
+        self, catalog: intake_esm.core.esm_datastore, search_query: Dict[str, Any]
+    ) -> Dict[str, xr.Dataset]:
+        """Open aggregated datasets for members that have every requested variable.
+
+        Check coverage within the catalog's ``groupby_attrs`` plus ``member_id``
+        (when present). Retain null identity values, such as ERA5's missing
+        member, which intake-esm's ``require_all_on`` grouping would drop.
+        The inner join intersects coordinates across every member in a key,
+        without NaN padding from mismatched coordinates.
+
+        Parameters
+        ----------
+        catalog : intake_esm.core.esm_datastore
+            Catalog to search.
+        search_query : dict
+            Catalog search with ``variable_id`` set to the catalog variables.
+
+        Returns
+        -------
+        dict[str, xr.Dataset]
+            Aggregated datasets keyed by intake-esm dataset key.
+
+        Raises
+        ------
+        ValueError
+            If no member has every requested variable, or if the inner join
+            leaves any dimension empty.
+        """
+        require_all_on = [
+            column
+            for column in [
+                *catalog.esmcat.aggregation_control.groupby_attrs,
+                "member_id",
+            ]
+            if column in catalog.df.columns
+        ]
+        found = catalog.search(**search_query).df
+        complete_indices = []
+        requested = set(search_query["variable_id"])
+        for identity, rows in found.groupby(
+            require_all_on, sort=True, dropna=False, observed=True
+        ):
+            missing = requested - set(rows["variable_id"])
+            if missing:
+                logger.info(
+                    "Excluding %s: missing requested catalog variables %s.",
+                    dict(zip(require_all_on, identity)),
+                    sorted(missing),
+                )
+            else:
+                complete_indices.extend(rows.index)
+        if not complete_indices:
+            raise ValueError(
+                "No simulation/member contains all requested catalog variables "
+                f"{sorted(requested)}."
+            )
+        complete = intake.open_esm_datastore(
+            {
+                "esmcat": catalog.esmcat.model_dump(),
+                "df": found.loc[complete_indices].reset_index(drop=True),
+            },
+            progressbar=False,
+        )
+
+        # Record each asset's dimension sizes as it opens (coordinates only,
+        # no data compute) so inner-join shortening can be reported per key.
+        asset_sizes = {}
+
+        def _record_sizes(dataset):
+            source = str(dataset.encoding.get("source", ""))
+            asset_sizes[source.split("://", 1)[-1]] = dict(dataset.sizes)
+            return _normalize_grid_mapping_values(dataset)
+
+        result = complete.to_dataset_dict(
+            xarray_combine_by_coords_kwargs={"join": "inner"},
+            zarr_kwargs={"consolidated": None},
+            storage_options={"anon": True},
+            progressbar=False,
+            preprocess=_record_sizes,
+        )
+
+        path_column = complete.esmcat.assets.column_name
+        for key, dataset in result.items():
+            empty_dims = [dim for dim, size in dataset.sizes.items() if not size]
+            if empty_dims:
+                raise ValueError(
+                    f"Requested variables share no common {empty_dims} "
+                    f"coordinates in {key!r}."
+                )
+            shortened = {}
+            for path in complete[key].df[path_column]:
+                sizes = asset_sizes.get(str(path).split("://", 1)[-1], {})
+                for dim, length in sizes.items():
+                    if dim in dataset.sizes and dataset.sizes[dim] < length:
+                        shortened[dim] = max(length, shortened.get(dim, 0))
+            if shortened:
+                logger.warning(
+                    "Inner join across requested variables and members shortened "
+                    "%s: %s.",
+                    key,
+                    {
+                        dim: f"{length} -> {dataset.sizes[dim]}"
+                        for dim, length in shortened.items()
+                    },
+                )
+        return result
 
     def list_clip_boundaries(self) -> dict[str, list[str]]:
         """List all available boundary options for clipping operations.
@@ -997,6 +1111,47 @@ class DataCatalog(dict):
         # Clear deprecated _catalog_key if it exists (backward compatibility)
         if hasattr(self, "_catalog_key"):
             self._catalog_key = None
+
+
+def _normalize_grid_mapping_values(dataset: xr.Dataset) -> xr.Dataset:
+    """Set scalar CF grid-mapping variables to a common placeholder value.
+
+    A CF grid-mapping variable carries the projection in its attributes; its
+    value has no meaning. Some stores of one simulation use different values
+    (for example ``Lambert_Conformal`` is 1 for ``t2`` and 0 for ``u10`` in
+    WRF CESM2), which makes the multi-variable merge fail.
+
+    Parameters
+    ----------
+    dataset : xr.Dataset
+        One opened catalog asset.
+
+    Returns
+    -------
+    xr.Dataset
+        The dataset with each scalar grid-mapping variable set to 0.
+    """
+    names = {
+        name
+        for var in dataset.data_vars.values()
+        for name in (var.attrs.get("grid_mapping"), var.encoding.get("grid_mapping"))
+        if name
+    }
+    names.update(
+        name
+        for name, var in dataset.variables.items()
+        if "grid_mapping_name" in var.attrs
+    )
+    updates = {
+        name: dataset[name].copy(data=np.zeros((), dtype=dataset[name].dtype))
+        for name in names
+        if name in dataset.variables and dataset[name].ndim == 0
+    }
+    if not updates:
+        return dataset
+    coords = {name: value for name, value in updates.items() if name in dataset.coords}
+    data_vars = {name: value for name, value in updates.items() if name not in coords}
+    return dataset.assign_coords(coords).assign(data_vars)
 
 
 def _get_closest_options(val, valid_options, cutoff=0.59):

@@ -103,8 +103,8 @@ class ClimateData:
         The temporal resolution (e.g., ``"1hr"``, ``"day"``, ``"mon"``).
     grid_label : str
         The spatial resolution (e.g., ``"d01"``, ``"d02"``, ``"d03"``).
-    variable_id : str
-        The climate variable (e.g., ``"tasmax"``, ``"pr"``, ``"cf"``).
+    variable_id : str | list[str] | tuple[str, ...]
+        One or more climate variables (e.g., ``"tasmax"``, ``"pr"``, ``"cf"``).
     processes : dict
         Dictionary of data processing operations to apply.
 
@@ -128,10 +128,8 @@ class ClimateData:
         Set the temporal resolution.
     grid_label(grid_label: str) -> ClimateData
         Set the spatial resolution.
-    variable_id(variable_id: str) -> ClimateData
-        Set the climate variable to retrieve.
-    variable(variable: str) -> ClimateData
-        Deprecated alias for ``variable_id``. Use ``variable_id`` instead.
+    variable_id(variable_id: str | list[str] | tuple[str, ...]) -> ClimateData
+        Set the climate variable(s) to retrieve.
     station_id(station_id: str) --> ClimateData
         Set the station identifier
     network_id(network_id: str) --> ClimateData
@@ -667,27 +665,72 @@ class ClimateData:
         logger.info("Grid label set to: %s", grid_label.strip())
         return self
 
-    def variable_id(self, variable_id: str) -> "ClimateData":
-        """Set the climate variable to retrieve.
+    def variable_id(
+        self, variable_id: str | list[str] | tuple[str, ...]
+    ) -> "ClimateData":
+        """Set one or more climate variables to retrieve.
 
         Parameters
         ----------
-        variable_id : str
-            The variable identifier (e.g., "tasmax", "pr", "cf").
-            Can also be a registered derived variable name.
+        variable_id : str | list[str] | tuple[str, ...]
+            One variable identifier or an ordered collection of identifiers.
+            Identifiers may include registered derived variable names. Lists
+            and tuples preserve their order and have no fixed length limit.
+            Empty collections, blank or non-string values, and duplicates
+            after trimming are rejected. A string or one-element collection
+            retains single-variable behavior.
 
         Returns
         -------
         ClimateData
             The current instance for method chaining.
 
+        Raises
+        ------
+        ValueError
+            If the selection is empty, contains a blank or non-string ID, or
+            contains duplicate IDs after whitespace is trimmed.
+
         """
+
         logger.debug("Setting variable_id to: %s", variable_id)
-        if not isinstance(variable_id, str) or not variable_id.strip():
-            logger.error("Invalid variable_id parameter: must be non-empty string")
-            raise ValueError("Variable ID must be a non-empty string")
-        self._query["variable_id"] = variable_id.strip()
-        logger.info("Variable ID set to: %s", variable_id.strip())
+        if isinstance(variable_id, str):
+            if not variable_id.strip():
+                logger.error("Invalid variable_id parameter: empty string")
+                raise ValueError("Variable ID must be a non-empty string")
+            variable_ids = [variable_id]
+        elif isinstance(variable_id, (list, tuple)):
+            variable_ids = variable_id
+            if not variable_ids:
+                logger.error("Invalid variable_id parameter: collection is empty")
+                raise ValueError("Variable ID collection must not be empty")
+        else:
+            logger.error(
+                "Invalid variable_id parameter: must be a string or list/tuple of strings"
+            )
+            raise ValueError(
+                "Variable ID must be a non-empty string or list/tuple of strings"
+            )
+
+        normalized_ids = []
+        for var_id in variable_ids:
+            if not isinstance(var_id, str) or not var_id.strip():
+                logger.error(
+                    "Invalid variable_id: each value must be a non-empty string"
+                )
+                raise ValueError("Each variable ID must be a non-empty string")
+            normalized_ids.append(var_id.strip())
+
+        if len(normalized_ids) != len(set(normalized_ids)):
+            logger.error("Invalid variable_id parameter: duplicate values")
+            raise ValueError("Variable IDs must be unique after trimming")
+
+        normalized_value = (
+            normalized_ids[0] if len(normalized_ids) == 1 else normalized_ids
+        )
+        self._query["variable_id"] = normalized_value
+        logger.info("Variable ID(s) set to: %s", normalized_value)
+
         return self
 
     def derived_variable(
@@ -703,7 +746,10 @@ class ClimateData:
 
         This method registers a custom function that computes a new variable
         from existing source variables, then sets that variable as the query target.
-        The computation happens during data loading (not as a post-processor).
+        Retrieval opens only the source variables. The internal
+        ``derive_variables`` processor calculates the new variable after
+        ``clip``, so the function receives only the clipped grid, in native
+        catalog units.
 
         Parameters
         ----------
@@ -714,8 +760,8 @@ class ClimateData:
             List of source variable IDs required for the computation
             (e.g., ['tasmax', 'tasmin'] or ['t2', 'rh']).
         func : callable
-            Function that takes an xarray.Dataset and returns a modified Dataset
-            with the new variable added. The function signature should be:
+            Function that takes an xarray.Dataset and returns a Dataset with
+            the new variable added under ``name``. The function signature should be:
             ``func(ds: xr.Dataset) -> xr.Dataset``
         description : str, optional
             Human-readable description of what this variable represents.
@@ -756,6 +802,9 @@ class ClimateData:
         -----
         - Registration is permanent for the Python session
         - The function must add the variable to the dataset and return it
+        - Only new variables are kept; changes to the source variables are ignored
+        - Source variables are removed from the result (use
+          ``register_user_function(..., drop_dependencies=False)`` to keep them)
         - Set appropriate attributes (units, long_name) on the new variable
         - For complex post-load transformations, use processors instead
 
@@ -912,16 +961,21 @@ class ClimateData:
 
         Returns
         -------
-        Optional[xr.DataArray]
-            The retrieved climate data as a lazy-loaded xarray DataArray,
-            or None if the query fails or validation errors occur.
+        Optional[xr.Dataset | xr.DataArray]
+            The retrieved lazy-loaded data. A multi-variable selection returns
+            one Dataset with the requested fields in order; a string or
+            one-element selection retains the existing single-variable return
+            behavior. Returns None if validation or execution fails.
 
-        Raises
-        ------
-        ValueError
-            If required parameters are missing during validation.
-        Exception
-            If there are errors during dataset creation or execution.
+        Notes
+        -----
+        Multi-variable retrieval requires joint coverage across the requested
+        fields for each retained simulation/member or station. Fields are
+        aligned to their common timestamps. Exclusions and timestamp trimming
+        are logged; HDP station results also record them in the
+        ``multi_variable_diagnostics`` Dataset attribute. The query state
+        resets after successful execution and
+        handled validation or retrieval failures.
 
         """
         logger.info("Starting data retrieval with query: %s", self._query)
@@ -1229,8 +1283,8 @@ class ClimateData:
         --------
         >>> cd = ClimateData()
         >>> cd.show_derived_variables()
-        Derived Variables (computed from source variables during loading):
-        ------------------------------------------------------------------
+        Derived Variables (computed from source variables after clip):
+        --------------------------------------------------------------
         wind_speed_10m      depends on: u10, v10
         heat_index          depends on: t2, rh
         ...
@@ -1238,7 +1292,7 @@ class ClimateData:
         """
         from climakitae.new_core.derived_variables import list_derived_variables
 
-        msg = "Derived Variables (computed from source variables during loading):"
+        msg = "Derived Variables (computed from source variables after clip):"
         logger.info(msg)
         logger.info("%s", "-" * len(msg))
         try:
