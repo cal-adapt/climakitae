@@ -1140,6 +1140,39 @@ class TestGWLGenerator:
             # Should be called for each model and reference period
             assert mock_get_gwl_table.call_count == 4  # 2 models × 2 periods
 
+    def test_generate_gwl_file_timeidx_chronological(
+        self, mock_generator: GWLGenerator
+    ):
+        """Test that the time-indexed table is written in chronological order."""
+        times = pd.date_range(start="2015-11-01", periods=15, freq="MS")
+        timeseries = pd.DataFrame(
+            {f"{TEST_MODEL}_r1i1p1f1_ssp370": np.arange(15.0)}, index=times
+        )
+        gwlevels = pd.DataFrame(
+            {1.5: [pd.Timestamp("2030-01-01")]},
+            index=pd.MultiIndex.from_tuples([("r1i1p1f1", "ssp370")]),
+        )
+
+        with (
+            patch.object(
+                mock_generator, "get_gwl_table", return_value=(gwlevels, timeseries)
+            ),
+            patch.object(
+                mock_generator,
+                "get_table_cesm2",
+                return_value=(pd.DataFrame(), pd.DataFrame()),
+            ),
+            patch(
+                "climakitae.util.generate_gwl_tables.write_csv_file"
+            ) as mock_write_csv,
+        ):
+            mock_generator.generate_gwl_file([TEST_MODEL], [TEST_REFERENCE_PERIOD])
+
+        written, filename = mock_write_csv.call_args_list[0].args
+        assert filename == "data/gwl_1981-2010ref_timeidx.csv"
+        assert list(written.index) == list(times.strftime("%Y-%m"))
+        np.testing.assert_array_equal(written.iloc[:, 0], np.arange(15.0))
+
     def test_generate_gwl_file_error_handling(self, mock_generator: GWLGenerator):
         """
         Test error handling in generate_gwl_file method.

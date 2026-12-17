@@ -4,7 +4,12 @@ import pandas as pd
 import pytest
 
 from climakitae.core.constants import WARMING_LEVELS
-from climakitae.core.paths import GWL_1850_1900_FILE, GWL_1981_2010_FILE
+from climakitae.core.paths import (
+    GWL_1850_1900_FILE,
+    GWL_1850_1900_TIMEIDX_FILE,
+    GWL_1981_2010_FILE,
+    GWL_1981_2010_TIMEIDX_FILE,
+)
 from climakitae.util.utils import read_csv_file
 
 # Load the DataFrames
@@ -76,3 +81,52 @@ def test_check_columns_sorted(name, df):
     assert column_names == sorted(
         column_names, key=float
     ), f"Dynamic columns are not sorted in {name}."
+
+
+# Monthly warming trajectory files, paired with their crossing-time lookup tables
+gwl_timeidx_files = [
+    ("1850-1900", GWL_1850_1900_TIMEIDX_FILE, gwl_times_1850_1900),
+    ("1981-2010", GWL_1981_2010_TIMEIDX_FILE, gwl_times_1981_2010),
+]
+
+
+@pytest.mark.parametrize("name, timeidx_file, _gwl_times", gwl_timeidx_files)
+def test_timeidx_chronological(name, timeidx_file, _gwl_times):
+    """
+    Test that the time column is zero-padded (YYYY-MM), unique, and chronological.
+
+    - Unpadded months sort October-December ahead of February (issue #826).
+    """
+    time = read_csv_file(timeidx_file)["time"]
+    assert time.str.fullmatch(
+        r"\d{4}-\d{2}"
+    ).all(), f"{name} time column is not formatted as YYYY-MM."
+
+    index = pd.DatetimeIndex(pd.to_datetime(time, format="%Y-%m"))
+    assert index.is_unique, f"{name} time column has duplicate months."
+    assert index.is_monotonic_increasing, f"{name} time column is not chronological."
+
+
+@pytest.mark.parametrize("name, timeidx_file, gwl_times", gwl_timeidx_files)
+def test_timeidx_crossings_match_gwl_times(name, timeidx_file, gwl_times):
+    """
+    Test that first crossings in the trajectories match the GWL lookup table.
+
+    - Compares the year and month of every simulation and warming level.
+    """
+    trajectories = read_csv_file(timeidx_file, index_col="time", parse_dates=True)
+    sims = gwl_times["GCM"] + "_" + gwl_times["run"] + "_" + gwl_times["scenario"]
+    in_both = sims.isin(trajectories.columns)
+    assert in_both.any(), f"No simulations shared between {name} files."
+
+    for wl in WARMING_LEVELS:
+        expected = pd.to_datetime(gwl_times.loc[in_both, str(wl)])
+        expected.index = sims[in_both]
+        expected = expected.dropna().dt.strftime("%Y-%m")
+
+        crossed = trajectories[expected.index] >= float(wl)
+        assert crossed.any().all(), f"{name} has simulations that never reach {wl}."
+        actual = crossed.idxmax().dt.strftime("%Y-%m")
+
+        mismatched = expected.index[actual.to_numpy() != expected.to_numpy()]
+        assert mismatched.empty, f"{name} crossings differ at {wl}: {list(mismatched)}"
