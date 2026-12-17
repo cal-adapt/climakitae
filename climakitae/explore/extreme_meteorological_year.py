@@ -1828,11 +1828,17 @@ class persistence_XMY:
         xmy_df_all = {}
 
         def reformatted_time_coordinate(picked):
-            step = pd.Timedelta(hours=1)
+            # The data is on a 365-day (noleap) calendar, so an hour of year is
+            # the same month, day and hour in every year. Take those from a
+            # non-leap year and add each row's selected year: counting the
+            # hours from Jan 1 of a leap year would insert a Feb 29 and label
+            # every later hour one day early.
             years = picked.coords["year"].values
             hoy = picked.coords["hour_of_year"].values
-            result = pd.to_datetime([f"{y}-01-01" for y in years]) + (hoy - 1) * step
-            return result.strftime("%Y-%m-%d %H:%M")
+            month_day_hour = (
+                pd.Timestamp("2001-01-01") + pd.to_timedelta(hoy - 1, unit="h")
+            ).strftime("-%m-%d %H:%M")
+            return pd.Index(years.astype(str)) + month_day_hour
 
         for sim in ds_2d.simulation.values:
             print(f"Calculating persistence XMY for simulation: {sim}")

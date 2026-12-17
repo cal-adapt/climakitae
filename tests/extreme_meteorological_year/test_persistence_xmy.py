@@ -677,6 +677,49 @@ class TestXMYClass:
         ]
         assert len(result["WRF_EC-Earth3_r1i1p1f1"].index) == 8760
 
+    def test__make_8760_tables_labels_leap_years_on_365_day_calendar(self):
+        """Rows picked from a leap year keep the month, day and hour they came
+        from: the data is on a 365-day calendar, so hour 1417 is Mar 1 00:00
+        in every year, never Feb 29 (#837)."""
+        time = pd.date_range("2000-01-01-00", "2002-12-31-23", freq="1h")
+        time = time[~((time.month == 2) & (time.day == 29))]  # noleap
+        hour_of_year = np.tile(np.arange(8760), 3)
+        all_vars_ds = xr.Dataset(
+            {
+                "Air Temperature at 2m": (
+                    ("time", "simulation"),
+                    hour_of_year[:, None].astype(float),
+                )
+            },
+            coords={"time": time, "simulation": ["WRF_EC-Earth3_r1i1p1f1"]},
+        )
+        # Pick the leap year for even hours and 2001 for odd hours
+        top_hours = pd.DataFrame(
+            {
+                "hour": np.arange(1, 8761),
+                "simulation": "WRF_EC-Earth3_r1i1p1f1",
+                "year": np.where(np.arange(8760) % 2 == 0, 2000, 2001),
+            }
+        )
+        xmy = persistence_XMY(
+            q=0.9,
+            start_year=2000,
+            end_year=2002,
+            station_name="Santa Ana John Wayne Airport (KSNA)",
+        )
+
+        result = xmy._make_8760_tables(all_vars_ds, top_hours)["WRF_EC-Earth3_r1i1p1f1"]
+
+        stamps = pd.to_datetime(result["time"])
+        expected = pd.date_range("2001-01-01-00", "2001-12-31-23", freq="1h")
+        assert len(result) == 8760
+        assert (
+            stamps.dt.strftime("%m-%d %H:%M") == expected.strftime("%m-%d %H:%M")
+        ).all()
+        assert (stamps.dt.year == top_hours["year"]).all()
+        assert result.loc[1416, "time"] == "2000-03-01 00:00"
+        assert (result["Air Temperature at 2m"] == np.arange(8760)).all()
+
     def test__smooth_month_transition_hours(self):
         """Check that smoothed data returned for variables in list."""
         variable_list = [
