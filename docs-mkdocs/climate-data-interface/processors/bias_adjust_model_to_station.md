@@ -37,8 +37,8 @@ The processor takes a **dict**:
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `stations` | `list[str]` | `[]` | HDP `station_id` values to bias-adjust against (e.g. `"ASOSAWOS_69007093217"`). Required for non-trivial use. |
-| `historical_slice` | `tuple[int, int]` | `(1980, 2014)` | Years used as the training period. Must overlap each station's actual observational coverage, which varies per HDP station. |
-| `window` | `int` | `2160` | Window size (hours) for temporal grouping in QDM. |
+| `reference_slice` | `tuple[int, int]` | `(1981, 2010)` | Years bounding the QDM training window; must span exactly 30 years. Each station needs 30 years of data overlapping the model within it. |
+| `window` | `int` | `90` | Window size (days) for seasonal grouping in QDM. |
 | `nquantiles` | `int` | `20` | Number of quantiles for the QDM mapping. |
 | `group` | `str` | `"time.dayofyear"` | Temporal grouping passed to `xclim` QDM. |
 | `kind` | `str` | `"+"` | Adjustment kind: `"+"` (additive) or `"*"` (multiplicative). |
@@ -47,7 +47,7 @@ The processor takes a **dict**:
 
 - **Activity ID**: WRF (dynamical downscaling). LOCA2 already includes statistical bias adjustment at the watershed level and is not the intended input.
 - **Variable**: Designed for hourly `t2` (temperature, matched to HDP's `tas`) or `dew_point` (dewpoint, matched to HDP's `tdps`, or `tdps_derived` where `tdps` isn't available). Not every HDP network provides every variable — requesting a station from a network known not to provide the needed variable is rejected up front.
-- **Time coverage**: Input must overlap the requested historical training period (default 1980–2014). HDP station coverage varies widely by station, from a few years to multiple decades.
+- **Time coverage**: The QDM training window is `reference_slice` (default 1981–2010). If any station has fewer than 30 years of data overlapping the model in that window, a `ValueError` names the short stations.
 - **Multiple networks**: Requested stations may span multiple HDP networks in a single call.
 - **Calendar**: All inputs are converted to a `noleap` calendar internally for consistency.
 - **Clipping**: Do not combine `clip` with this processor. `clip` (priority 2) runs first and removes the grid that this processor needs to select the closest grid cell to each station. Validation rejects a query that requests both processors. This processor already subsets the data to the station locations.
@@ -93,8 +93,4 @@ data = (ClimateData()
 
 - [Processor index](index.md)
 - [`climakitae/new_core/processors/bias_adjust_model_to_station.py`](https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/bias_adjust_model_to_station.py)
-<<<<<<< HEAD
-- [How-To: bias correction](../howto/bias-adjustment.md)
-=======
 - [How-To: bias adjustment](../howto/bias-adjustment.md)
->>>>>>> main

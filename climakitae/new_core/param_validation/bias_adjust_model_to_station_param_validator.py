@@ -110,48 +110,54 @@ def validate_bias_adjustment_station_data_param(
 ) -> bool:
     """Validate parameters for BiasAdjustModelToStation processor.
 
-    This function validates all parameters required for station bias adjustment:
-    - Station selection (must exist in the HDP catalog, all in one network)
-    - Historical slice (optional, must be valid years if provided)
-    - QDM parameters (window, nquantiles, group, kind)
-    - Variable compatibility (currently only temperature variables supported)
+        This function validates all parameters required for station bias adjustment:
+        - Station selection (must exist in the HDP catalog; each station's network
+          must provide the requested variable)
+        - Reference slice (optional; must span exactly 30 years if provided)
+        - QDM parameters (window, nquantiles, group, kind)
+        - Variable compatibility (currently only temperature variables supported)
 
-    Parameters
-    ----------
-    value : Any
-        Dictionary containing station bias adjustment parameters. Expected keys:
-        - stations: list[str] - Station names or codes (REQUIRED)
-        - historical_slice: tuple[int, int], optional - Historical training period (default: (1980, 2014))
-        - window: int, optional - Seasonal grouping window (default: 2160)
-        - nquantiles: int, optional - Number of quantiles (default: 20)
-        - group: str, optional - Temporal grouping (default: "time.dayofyear")
-        - kind: str, optional - Adjustment kind (default: "+")
-    query : Dict[str, Any], optional
-        Full query dictionary for cross-validation with other parameters.
-        Used to check variable compatibility.
-    **kwargs : Any
-        Additional keyword arguments (unused, for interface compatibility).
+        Parameters
+        ----------
+        value : Any
+            Dictionary containing station bias adjustment parameters. Expected keys:
+            - stations: list[str] - Station names or codes (REQUIRED)
+    <<<<<<< HEAD
+            - reference_slice: tuple[int, int], optional - 30-year QDM training window (default: (1981, 2010))
+            - window: int, optional - Seasonal grouping window (default: 90)
+    =======
+            - historical_slice: tuple[int, int], optional - Historical training period (default: (1980, 2014))
+            - window: int, optional - Seasonal grouping window (default: 2160)
+    >>>>>>> main
+            - nquantiles: int, optional - Number of quantiles (default: 20)
+            - group: str, optional - Temporal grouping (default: "time.dayofyear")
+            - kind: str, optional - Adjustment kind (default: "+")
+        query : Dict[str, Any], optional
+            Full query dictionary for cross-validation with other parameters.
+            Used to check variable compatibility.
+        **kwargs : Any
+            Additional keyword arguments (unused, for interface compatibility).
 
-    Returns
-    -------
-    bool
-        True if parameters are valid, False otherwise.
+        Returns
+        -------
+        bool
+            True if parameters are valid, False otherwise.
 
-    Raises
-    ------
-    ValueError
-        If parameters are invalid with specific error messages.
-    TypeError
-        If parameter types are incorrect.
+        Raises
+        ------
+        ValueError
+            If parameters are invalid with specific error messages.
+        TypeError
+            If parameter types are incorrect.
 
-    Examples
-    --------
-    >>> params = {
-    ...     "stations": ["Sacramento (KSAC)"],
-    ...     "window": 2160
-    ... }
-    >>> validate_bias_adjustment_station_data_param(params)
-    True
+        Examples
+        --------
+        >>> params = {
+        ...     "stations": ["Sacramento (KSAC)"],
+        ...     "window": 2160
+        ... }
+        >>> validate_bias_adjustment_station_data_param(params)
+        True
     """
     logger.debug(
         "validate_bias_adjustment_station_data_param called with value: %s", value
@@ -201,9 +207,9 @@ def validate_bias_adjustment_station_data_param(
     if not _validate_stations(value["stations"], query):
         return False
 
-    # Validate historical_slice parameter if provided
-    if "historical_slice" in value and not _validate_historical_slice(
-        value["historical_slice"]
+    # Validate reference_slice parameter if provided
+    if "reference_slice" in value and not _validate_reference_slice(
+        value["reference_slice"]
     ):
         return False
 
@@ -342,44 +348,44 @@ def _validate_stations(stations: Any, query: Dict[str, Any] | None = None) -> bo
     return True
 
 
-def _validate_historical_slice(historical_slice: Any) -> bool:
-    """Validate historical slice parameter for bias adjustment training period.
+def _validate_reference_slice(reference_slice: Any) -> bool:
+    """Validate reference slice parameter for bias adjustment training period.
 
     Parameters
     ----------
-    historical_slice : Any
-        Historical training period tuple to validate.
+    reference_slice : Any
+        (start_year, end_year) tuple to validate.
 
     Returns
     -------
     bool
-        True if historical slice is valid, False otherwise.
+        True if reference slice is valid, False otherwise.
     """
     # Check type
-    if not isinstance(historical_slice, tuple):
+    if not isinstance(reference_slice, tuple):
         msg = (
-            f"'historical_slice' must be a tuple of (start_year, end_year), "
-            f"got {type(historical_slice).__name__}. "
-            f"Example: (1980, 2014)"
+            f"'reference_slice' must be a tuple of (start_year, end_year), "
+            f"got {type(reference_slice).__name__}. "
+            f"Example: (1981, 2010)"
         )
         logger.warning(msg)
         return False
 
     # Check length
-    if len(historical_slice) != 2:
+    if len(reference_slice) != 2:
         msg = (
-            f"'historical_slice' must contain exactly 2 elements (start_year, end_year), "
-            f"got {len(historical_slice)} elements."
+            f"'reference_slice' must contain exactly 2 elements (start_year, end_year), "
+            f"got {len(reference_slice)} elements."
         )
         logger.warning(msg)
         return False
 
-    start_year, end_year = historical_slice
+    start_year, end_year = reference_slice
 
     # Check both are integers
     if not isinstance(start_year, int) or not isinstance(end_year, int):
         msg = (
-            f"Historical slice years must be integers, "
+            f"Reference slice years must be integers, "
             f"got start_year={type(start_year).__name__}, "
             f"end_year={type(end_year).__name__}"
         )
@@ -395,7 +401,18 @@ def _validate_historical_slice(historical_slice: Any) -> bool:
         logger.warning(msg)
         return False
 
-    logger.debug("Historical slice validation passed: %s", historical_slice)
+    n_years = end_year - start_year + 1
+    if n_years != 30:
+        msg = (
+            f"'reference_slice' spans {n_years} years ({start_year}-{end_year}), "
+            f"but exactly 30 years are currently required. "
+            f"{'Narrow' if n_years > 30 else 'Widen'} it to a 30-year window, "
+            f"e.g. ({start_year}, {start_year + 29})."
+        )
+        logger.warning(msg)
+        return False
+
+    logger.debug("Reference slice validation passed: %s", reference_slice)
     return True
 
 
