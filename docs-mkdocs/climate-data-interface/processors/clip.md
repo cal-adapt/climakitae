@@ -71,6 +71,10 @@ spatial grid and uses the same cells for every simulation on that grid
 (`_clip_dict_to_point`). The first simulation on each grid decides whether
 the nearest cell is valid. If one sample is missing, the processor checks
 the full series for that cell. It uses neighbors only if every sample is missing.
+If the nearest cell and all of its 3×3 neighbors have no data (for example, a
+point over the ocean in LOCA2), that result is also kept for the grid: the
+search runs once, logs one warning, and `clip` raises a `ValueError` instead of
+searching again for each simulation.
 
 **Algorithm (`_clip_data_to_point`, single measurement field):**
 
@@ -367,7 +371,7 @@ Clip resolves `self.value` to a geometry (or to a point-mode flag) in this order
 
 The second `match` in `execute` routes the input data:
 
-- **dict**: per-key clip; mode flag selects the clipper. `clip` runs before `concat`, so a gridded query usually arrives here as one dataset per simulation. A single point uses `_clip_dict_to_point`, which finds the cells once for each spatial grid and uses them for every key on that grid.
+- **dict**: per-key clip; mode flag selects the clipper. `clip` runs before `concat`, so a gridded query usually arrives here as one dataset per simulation. A single point uses `_clip_dict_to_point`, which finds the cells once for each spatial grid and uses them for every key on that grid. This includes a search that finds no valid cells. If no key has data, `execute` raises `ValueError`.
 - **Dataset / DataArray**: single clip via the matching mode’s clipper.
 - **list / tuple**: per-item clip, container type preserved; `None` results filtered out for point modes.
 
@@ -378,7 +382,7 @@ After clipping, if `self.persist` is true the processor calls `.compute()` on th
 ### Error Handling
 
 - Invalid station code, missing boundary key, or unsupported `value` type → `ValueError`.
-- All-NaN single point with no valid 3×3 neighbors → `_clip_data_to_point` returns `None`; the per-item paths filter these out.
+- All-NaN single point with no valid 3×3 neighbors → for a dict (the usual gridded case), `clip` raises `ValueError` naming the point, which is probably over water or outside the dataset's domain. For a single Dataset or DataArray, `_clip_data_to_point` returns `None` and `execute` raises the generic "failed to produce valid results" `ValueError`. The list and tuple paths drop `None` items and raise only if none remain.
 - Failed CRS detection on WRF data missing required CF attributes → `ValueError` with the missing key.
 
 ## Common Patterns

@@ -344,6 +344,16 @@ class Clip(DataProcessor):
         xr.Dataset, xr.DataArray, or iterable
             Clipped data. Multi-variable point queries use a common selected
             cell across all requested fields and preserve missing measurements.
+
+        Raises
+        ------
+        ValueError
+            If a single-point clip finds no valid data for any key: the
+            nearest grid cell and its 3x3 neighborhood are all NaN (e.g. the
+            point is over water or outside the dataset's domain). Also raised
+            if ``value`` or ``result`` has an unsupported type, station
+            clipping fails, no geometry can be created for a boundary clip,
+            or clipping produces no result.
         """
         # Placeholder for data subsetting logic
         geom = UNSET
