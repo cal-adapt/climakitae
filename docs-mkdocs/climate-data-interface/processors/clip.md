@@ -71,10 +71,9 @@ spatial grid and uses the same cells for every simulation on that grid
 (`_clip_dict_to_point`). The first simulation on each grid decides whether
 the nearest cell is valid. If one sample is missing, the processor checks
 the full series for that cell. It uses neighbors only if every sample is missing.
-If the nearest cell and all of its 3×3 neighbors have no data (for example, a
-point over the ocean in LOCA2), that result is also kept for the grid: the
-search runs once, logs one warning, and `clip` raises a `ValueError` instead of
-searching again for each simulation.
+If the nearest cell and all of its 3×3 neighbors have no data, that result is
+also kept for the grid: the search runs once, logs one warning, and `clip`
+raises a `ValueError` instead of searching again for each simulation.
 
 **Algorithm (`_clip_data_to_point`, single measurement field):**
 
