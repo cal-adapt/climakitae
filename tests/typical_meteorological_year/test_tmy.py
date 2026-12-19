@@ -19,6 +19,7 @@ from climakitae.explore.typical_meteorological_year import (
     _compute_cdf,
     _get_cdf_by_mon_and_sim,
     _get_cdf_by_sim,
+    _match_simulations,
     compute_weighted_fs,
     compute_weighted_fs_sum,
     fs_statistic,
@@ -1085,3 +1086,37 @@ class TestTMYClass:
             assert call_args[0][2] == (2025, 2054)
             # Filename should contain warming level label appended to sim name
             assert "mid-century" in call_args[0][0]
+
+
+class TestMatchSimulations:
+    """Map ClimateData simulation names to the legacy TMY names."""
+
+    def test_exact_source_is_chosen_over_a_look_alike(self):
+        catalog_sims = [
+            "wrf_ucla_ec-earth3-veg_historical+ssp370_r1i1p1f1",
+            "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1",
+        ]
+        for sims in (catalog_sims, catalog_sims[::-1]):
+            assert _match_simulations(sims, ["WRF_EC-Earth3_r1i1p1f1"]) == {
+                "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1": "WRF_EC-Earth3_r1i1p1f1"
+            }
+
+    def test_mapping_follows_the_legacy_order(self):
+        catalog_sims = [
+            "wrf_ucla_miroc6_historical+ssp370_r1i1p1f1",
+            "wrf_ucla_mpi-esm1-2-hr_historical+ssp370_r3i1p1f1",
+        ]
+        legacy = ["WRF_MPI-ESM1-2-HR_r3i1p1f1", "WRF_MIROC6_r1i1p1f1"]
+        mapping = _match_simulations(catalog_sims, legacy)
+        assert list(mapping.values()) == legacy
+
+    @pytest.mark.parametrize(
+        "catalog_sims",
+        [
+            ["wrf_ucla_ec-earth3-veg_historical+ssp370_r1i1p1f1"],
+            ["wrf_ucla_ec-earth3_historical+ssp370_r2i1p1f1"],
+        ],
+    )
+    def test_no_exact_match_raises(self, catalog_sims):
+        with pytest.raises(ValueError, match="WRF_EC-Earth3_r1i1p1f1"):
+            _match_simulations(catalog_sims, ["WRF_EC-Earth3_r1i1p1f1"])

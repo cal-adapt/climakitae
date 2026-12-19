@@ -92,6 +92,55 @@ WEIGHTS_PER_VAR = {
 }
 
 
+def _match_simulations(catalog_sims: list, legacy_sims: list[str]) -> dict:
+    """Map ClimateData simulation names to the legacy TMY simulation names.
+
+    A catalog name such as "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1"
+    matches the legacy name "WRF_EC-Earth3_r1i1p1f1" only when its source
+    ("ec-earth3") and member ("r1i1p1f1") are the same, so EC-Earth3-Veg is
+    never taken for EC-Earth3.
+
+    Parameters
+    ----------
+    catalog_sims : list
+        Simulation names in the ClimateData result.
+    legacy_sims : list of str
+        Legacy simulation names, e.g. "WRF_EC-Earth3_r1i1p1f1".
+
+    Returns
+    -------
+    dict
+        Catalog simulation name → legacy simulation name, in the order of
+        ``legacy_sims``.
+
+    Raises
+    ------
+    ValueError
+        If a legacy simulation matches no catalog simulation, or more than one.
+    """
+    sim_mapping = {}
+    for legacy_sim in legacy_sims:
+        parts = legacy_sim.split("_")
+        source_id = parts[1].lower()
+        member_id = parts[2].lower()
+        matches = []
+        for cd_sim in catalog_sims:
+            cd_parts = str(cd_sim).lower().split("_")
+            if (
+                len(cd_parts) >= 4
+                and cd_parts[2] == source_id
+                and cd_parts[-1] == member_id
+            ):
+                matches.append(cd_sim)
+        if len(matches) != 1:
+            raise ValueError(
+                f"Expected one simulation for {legacy_sim}, found {len(matches)} "
+                f"among {[str(sim) for sim in catalog_sims]}."
+            )
+        sim_mapping[matches[0]] = legacy_sim
+    return sim_mapping
+
+
 def match_str_to_wl(warming_level: float | int) -> str:
     """Return warming level description string.
 
@@ -791,21 +840,8 @@ class TMY:
             # ClimateData sim values: "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1"
             # self.simulations values: "WRF_EC-Earth3_r1i1p1f1"
             all_sims = list(data.simulation.values)
-            sim_mapping = {}  # maps ClimateData sim name → legacy sim name
-            for legacy_sim in self.simulations:
-                # Extract source_id and member_id from legacy name (e.g. "EC-Earth3", "r1i1p1f1")
-                parts = legacy_sim.split("_")
-                source_id = parts[1].lower()
-                member_id = parts[2].lower()
-                for cd_sim in all_sims:
-                    cd_lower = (
-                        cd_sim.lower()
-                        if isinstance(cd_sim, str)
-                        else str(cd_sim).lower()
-                    )
-                    if source_id in cd_lower and member_id in cd_lower:
-                        sim_mapping[cd_sim] = legacy_sim
-                        break
+            # maps ClimateData sim name → legacy sim name
+            sim_mapping = _match_simulations(all_sims, self.simulations)
 
             # Select and rename to legacy simulation names
             matched_cd_sims = list(sim_mapping.keys())

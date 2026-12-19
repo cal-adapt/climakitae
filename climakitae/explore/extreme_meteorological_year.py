@@ -32,6 +32,7 @@ from climakitae.explore.typical_meteorological_year import (
     match_str_to_wl,
     get_cdf_monthly,
     _get_hadisd_stations,
+    _match_simulations,
 )
 
 
@@ -551,21 +552,8 @@ class shock_XMY:
             # ClimateData sim values: "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1"
             # self.simulations values: "WRF_EC-Earth3_r1i1p1f1"
             all_sims = list(data.simulation.values)
-            sim_mapping = {}  # maps ClimateData sim name → legacy sim name
-            for legacy_sim in self.simulations:
-                # Extract source_id and member_id from legacy name (e.g. "EC-Earth3", "r1i1p1f1")
-                parts = legacy_sim.split("_")
-                source_id = parts[1].lower()
-                member_id = parts[2].lower()
-                for cd_sim in all_sims:
-                    cd_lower = (
-                        cd_sim.lower()
-                        if isinstance(cd_sim, str)
-                        else str(cd_sim).lower()
-                    )
-                    if source_id in cd_lower and member_id in cd_lower:
-                        sim_mapping[cd_sim] = legacy_sim
-                        break
+            # maps ClimateData sim name → legacy sim name
+            sim_mapping = _match_simulations(all_sims, self.simulations)
 
             # Select and rename to legacy simulation names
             matched_cd_sims = list(sim_mapping.keys())
@@ -1677,21 +1665,8 @@ class persistence_XMY:
             # ClimateData sim values: "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1"
             # self.simulations values: "WRF_EC-Earth3_r1i1p1f1"
             all_sims = list(data.simulation.values)
-            sim_mapping = {}  # maps ClimateData sim name → legacy sim name
-            for legacy_sim in self.simulations:
-                # Extract source_id and member_id from legacy name (e.g. "EC-Earth3", "r1i1p1f1")
-                parts = legacy_sim.split("_")
-                source_id = parts[1].lower()
-                member_id = parts[2].lower()
-                for cd_sim in all_sims:
-                    cd_lower = (
-                        cd_sim.lower()
-                        if isinstance(cd_sim, str)
-                        else str(cd_sim).lower()
-                    )
-                    if source_id in cd_lower and member_id in cd_lower:
-                        sim_mapping[cd_sim] = legacy_sim
-                        break
+            # maps ClimateData sim name → legacy sim name
+            sim_mapping = _match_simulations(all_sims, self.simulations)
 
             # Select and rename to legacy simulation names
             matched_cd_sims = list(sim_mapping.keys())
