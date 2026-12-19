@@ -787,30 +787,28 @@ class TMY:
         if self.use_era5:
             data["simulation"] = ["WRF_ERA5_reanalysis"]
         else:
-            # Filter to the 4 TMY simulations by matching source_id+member_id
-            # ClimateData sim values: "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1"
-            # self.simulations values: "WRF_EC-Earth3_r1i1p1f1"
-            all_sims = list(data.simulation.values)
-            sim_mapping = {}  # maps ClimateData sim name → legacy sim name
-            for legacy_sim in self.simulations:
-                # Extract source_id and member_id from legacy name (e.g. "EC-Earth3", "r1i1p1f1")
-                parts = legacy_sim.split("_")
-                source_id = parts[1].lower()
-                member_id = parts[2].lower()
-                for cd_sim in all_sims:
-                    cd_lower = (
-                        cd_sim.lower()
-                        if isinstance(cd_sim, str)
-                        else str(cd_sim).lower()
-                    )
-                    if source_id in cd_lower and member_id in cd_lower:
-                        sim_mapping[cd_sim] = legacy_sim
-                        break
+            # Warming-level labels add table and grid before the member ID.
+            sims_by_identity: dict[tuple[str, str], list[str]] = {}
+            for label in data.simulation.values.tolist():
+                fields = label.lower().split("_")
+                if len(fields) < 5:
+                    continue
+                identity = (fields[2], fields[-1])
+                sims_by_identity.setdefault(identity, []).append(label)
 
-            # Select and rename to legacy simulation names
-            matched_cd_sims = list(sim_mapping.keys())
+            matched_cd_sims = []
+            for legacy_sim in self.simulations:
+                _, source_id, member_id = legacy_sim.lower().split("_")
+                matches = sims_by_identity.get((source_id, member_id), [])
+                if len(matches) != 1:
+                    raise ValueError(
+                        f"Expected exactly one simulation for '{legacy_sim}' "
+                        f"when fetching '{variable_id}', found {len(matches)}: {matches}."
+                    )
+                matched_cd_sims.append(matches[0])
+
             data = data.sel(simulation=matched_cd_sims)
-            data["simulation"] = [sim_mapping[s] for s in matched_cd_sims]
+            data["simulation"] = self.simulations
 
         # Work in local time (cached offset avoids repeated CSV reads)
         offset_hours = self._get_utc_offset_hours()
@@ -970,6 +968,12 @@ class TMY:
            floating-point results on each run due to non-deterministic task
            ordering.  Computing hourly data eagerly to numpy before
            resampling guarantees deterministic daily statistics.
+
+        Raises
+        ------
+        ValueError
+            If a required model and member pair has no match or multiple matches
+            in the catalog data for a variable.
         """
         print("Loading data from catalog via ClimateData.")
 

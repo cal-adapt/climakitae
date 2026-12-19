@@ -502,6 +502,112 @@ def mock_complete_hourly_ds() -> xr.Dataset:
     return ds
 
 
+class TestTMYSimulationSelection:
+    """Test model selection against ClimateData simulation coordinates."""
+
+    def setup_method(self):
+        """Create one day of hourly data with two look-alike simulations."""
+        self.tmy = TMY(
+            start_year=2001, end_year=2001, latitude=33.56, longitude=-117.81
+        )
+        simulations = [
+            "wrf_ucla_ec-earth3-veg_ssp370_r1i1p1f1",
+            "wrf_ucla_ec-earth3_ssp370_r1i1p1f10",
+            "wrf_ucla_miroc6_ssp370_r1i1p1f1",
+            "wrf_ucla_ec-earth3_ssp370_r1i1p1f1",
+            "wrf_ucla_taiesm1_ssp370_r1i1p1f1",
+            "wrf_ucla_mpi-esm1-2-hr_ssp370_r3i1p1f1",
+        ]
+        hourly_values = {
+            "t2": [301.0, 302.0, 289.0, 291.0, 290.0, 288.0],
+            "q2": 0.005,
+            "psfc": 101325.0,
+            "u10": 3.0,
+            "v10": 4.0,
+            "swdnb": 200.0,
+            "swddni": 150.0,
+            "swddif": 50.0,
+            "lwdnb": 300.0,
+        }
+        self.catalog_data = xr.Dataset(
+            {
+                var: (("time", "sim"), np.broadcast_to(values, (24, len(simulations))))
+                for var, values in hourly_values.items()
+            },
+            coords={
+                "time": pd.date_range("2001-01-01 08:00", periods=24, freq="h"),
+                "sim": simulations,
+            },
+        )
+
+    def _load_catalog_data(self, catalog_data: xr.Dataset):
+        """Load TMY variables with a stub for the ClimateData query."""
+        with patch(
+            "climakitae.explore.typical_meteorological_year.ClimateData"
+        ) as climate_data:
+            query = climate_data.return_value
+            query.catalog.return_value = query
+            query.activity_id.return_value = query
+            query.institution_id.return_value = query
+            query.table_id.return_value = query
+            query.grid_label.return_value = query
+            query.variable_id.return_value = query
+            query.experiment_id.return_value = query
+            query.processes.return_value = query
+            query.get.return_value = catalog_data
+            self.tmy.load_all_variables()
+
+    @pytest.mark.parametrize("reverse", [False, True])
+    @pytest.mark.parametrize("warming_level", [None, 2.0])
+    def test_load_all_variables_selects_exact_simulations(self, reverse, warming_level):
+        """Keep exact model values and the TMY label order in both query modes."""
+        catalog_data = self.catalog_data
+        if warming_level is not None:
+            self.tmy = TMY(
+                warming_level=warming_level, latitude=33.56, longitude=-117.81
+            )
+            catalog_data = catalog_data.expand_dims(warming_level=[warming_level])
+            catalog_data = catalog_data.assign_coords(
+                sim=[
+                    label.replace("_ssp370_", "_ssp370_1hr_d03_").upper()
+                    for label in catalog_data.sim.values
+                ]
+            )
+        if reverse:
+            catalog_data = catalog_data.isel(sim=slice(None, None, -1))
+        self._load_catalog_data(catalog_data)
+
+        result = self.tmy.all_vars
+        assert result.simulation.values.tolist() == self.tmy.simulations
+        np.testing.assert_allclose(
+            result["Daily mean air temperature"].isel(time=0),
+            [17.85, 14.85, 16.85, 15.85],
+        )
+
+    @pytest.mark.parametrize(
+        "match_count", [pytest.param(0, id="missing"), pytest.param(2, id="ambiguous")]
+    )
+    def test_load_all_variables_rejects_non_unique_simulation(self, match_count):
+        """Reject missing and ambiguous model/member matches before merging variables."""
+        exact_label = "wrf_ucla_ec-earth3_ssp370_r1i1p1f1"
+        if match_count == 0:
+            catalog_data = self.catalog_data.drop_sel(sim=exact_label)
+        else:
+            second_match = self.catalog_data.sel(sim=[exact_label]).assign_coords(
+                sim=["wrf_ucla_ec-earth3_ssp585_r1i1p1f1"]
+            )
+            catalog_data = xr.concat([self.catalog_data, second_match], dim="sim")
+
+        with pytest.raises(
+            ValueError,
+            match=(
+                "Expected exactly one simulation for 'WRF_EC-Earth3_r1i1p1f1'"
+                f" when fetching 't2', found {match_count}"
+            ),
+        ):
+            self._load_catalog_data(catalog_data)
+
+
 @pytest.mark.advanced
 class TestTMYClass:
     """Test the TMY class with fake data."""
