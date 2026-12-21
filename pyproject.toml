@@ -58,7 +58,7 @@ dependencies = [
     "tqdm",
     "xarray",
     "xclim>0.56.0,<1.0",
-    "xsdba",
+    "xsdba==0.7.0",
     "xmip",
     "fastparquet==2025.12.0",
     "icechunk>=1.1.15",
