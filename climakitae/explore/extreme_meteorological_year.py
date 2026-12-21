@@ -1622,6 +1622,7 @@ class persistence_XMY:
 
         processes = {
             "clip": (self.stn_lat, self.stn_lon),
+            "drop_leap_days": "no",
         }
 
         if self.warming_level is not UNSET:
@@ -1703,6 +1704,9 @@ class persistence_XMY:
         offset_hours = self._get_utc_offset_hours()
         data["time"] = data.time + pd.Timedelta(hours=offset_hours)
         data.attrs["timezone"] = self._timezone_name
+
+        # Remove Feb 29 leap day after local time conversion
+        data.sel(time=~((data.time.dt.month == 2) & (data.time.dt.day == 29)))
 
         # Get desired time slice in local time
         data = data.sel(
@@ -1793,6 +1797,35 @@ class persistence_XMY:
         return df
 
     @staticmethod
+    def reformatted_time_coordinate(picked):
+        """Transform a time coordinate array into a formatted Pandas Index.
+        Ensure that leap days are skipped.
+
+        Parameters
+        ----------
+        picked: xr.DataArray
+
+        Returns
+        -------
+        pd.Index
+        """
+        step = pd.Timedelta(hours=1)
+        years = picked.coords["year"].values
+        hoy = picked.coords["hour_of_year"].values
+        year_with_date = pd.to_datetime([f"{y}-01-01" for y in years])
+        result = year_with_date + (hoy - 1) * step
+        # Create an index to flag whether hour belongs to a leap year
+        # and occurs after the leap day (no leap days in our model calendar).
+        # Explaining further: If the picked hour is 1417 and year is a leap year,
+        # the date Feb 29 00 will be selected without this correction. But we want
+        # the date Mar 01 00 for hour 1417 no matter the year, so we add 1 day to
+        # the selected date  if the year is a leap year and the hour is 1417 or later.
+        is_leap_index = year_with_date.is_leap_year & (hoy > 1416)
+        result = result + pd.to_timedelta(is_leap_index.astype(int), unit="D")
+
+        return result.strftime("%Y-%m-%d %H:%M")
+
+    @staticmethod
     def _make_8760_tables(all_vars_ds: xr.Dataset, top_hours: pd.DataFrame) -> dict:
         """Extract top hours from loaded data and arrange in table.
 
@@ -1826,13 +1859,6 @@ class persistence_XMY:
         year_values = ds_2d.year.values  # ascending years available in the data
 
         xmy_df_all = {}
-
-        def reformatted_time_coordinate(picked):
-            step = pd.Timedelta(hours=1)
-            years = picked.coords["year"].values
-            hoy = picked.coords["hour_of_year"].values
-            result = pd.to_datetime([f"{y}-01-01" for y in years]) + (hoy - 1) * step
-            return result.strftime("%Y-%m-%d %H:%M")
 
         for sim in ds_2d.simulation.values:
             print(f"Calculating persistence XMY for simulation: {sim}")
