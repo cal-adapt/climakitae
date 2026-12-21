@@ -32,19 +32,12 @@ Examples
 
 >>> # Multiple stations with custom bias adjustment parameters
 >>> processor = BiasAdjustModelToStation(
-<<<<<<< HEAD
 ...     {
 ...         "stations": ["ASOSAWOS_69007093217", "ASOSAWOS_72384023155"],
 ...         "reference_slice": (1981, 2010),
-...         "window": 60,  # 60-day window instead of default 90
+...         "window": 1440,  # 1440-hour (+/- 30 day) window instead of default 2160
 ...         "nquantiles": 30,  # 30 quantiles instead of default 20
 ...     }
-=======
-...     stations=["ASOSAWOS_69007093217", "ASOSAWOS_72384023155"],
-...     historical_slice=(1980, 2014),
-...     window=1440,  # 1440-hour (+/- 30 day) window instead of default 2160
-...     nquantiles=30  # 30 quantiles instead of default 20
->>>>>>> main
 ... )
 >>> result = processor.execute(gridded_data, context)
 

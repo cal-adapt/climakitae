@@ -110,54 +110,49 @@ def validate_bias_adjustment_station_data_param(
 ) -> bool:
     """Validate parameters for BiasAdjustModelToStation processor.
 
-        This function validates all parameters required for station bias adjustment:
-        - Station selection (must exist in the HDP catalog; each station's network
-          must provide the requested variable)
-        - Reference slice (optional; must span exactly 30 years if provided)
-        - QDM parameters (window, nquantiles, group, kind)
-        - Variable compatibility (currently only temperature variables supported)
+    This function validates all parameters required for station bias adjustment:
+    - Station selection (must exist in the HDP catalog; each station's network
+      must provide the requested variable)
+    - Reference slice (optional; must span exactly 30 years if provided)
+    - QDM parameters (window, nquantiles, group, kind)
+    - Variable compatibility (currently only temperature variables supported)
 
-        Parameters
-        ----------
-        value : Any
-            Dictionary containing station bias adjustment parameters. Expected keys:
-            - stations: list[str] - Station names or codes (REQUIRED)
-    <<<<<<< HEAD
-            - reference_slice: tuple[int, int], optional - 30-year QDM training window (default: (1981, 2010))
-            - window: int, optional - Seasonal grouping window (default: 90)
-    =======
-            - historical_slice: tuple[int, int], optional - Historical training period (default: (1980, 2014))
-            - window: int, optional - Seasonal grouping window (default: 2160)
-    >>>>>>> main
-            - nquantiles: int, optional - Number of quantiles (default: 20)
-            - group: str, optional - Temporal grouping (default: "time.dayofyear")
-            - kind: str, optional - Adjustment kind (default: "+")
-        query : Dict[str, Any], optional
-            Full query dictionary for cross-validation with other parameters.
-            Used to check variable compatibility.
-        **kwargs : Any
-            Additional keyword arguments (unused, for interface compatibility).
+    Parameters
+    ----------
+    value : Any
+        Dictionary containing station bias adjustment parameters. Expected keys:
+        - stations: list[str] - Station names or codes (REQUIRED)
+        - reference_slice: tuple[int, int], optional - Historical training period (default: (1981, 2010))
+        - window: int, optional - Seasonal grouping window (default: 2160)
+        - nquantiles: int, optional - Number of quantiles (default: 20)
+        - group: str, optional - Temporal grouping (default: "time.dayofyear")
+        - kind: str, optional - Adjustment kind (default: "+")
+    query : Dict[str, Any], optional
+        Full query dictionary for cross-validation with other parameters.
+        Used to check variable compatibility.
+    **kwargs : Any
+        Additional keyword arguments (unused, for interface compatibility).
 
-        Returns
-        -------
-        bool
-            True if parameters are valid, False otherwise.
+    Returns
+    -------
+    bool
+        True if parameters are valid, False otherwise.
 
-        Raises
-        ------
-        ValueError
-            If parameters are invalid with specific error messages.
-        TypeError
-            If parameter types are incorrect.
+    Raises
+    ------
+    ValueError
+        If parameters are invalid with specific error messages.
+    TypeError
+        If parameter types are incorrect.
 
-        Examples
-        --------
-        >>> params = {
-        ...     "stations": ["Sacramento (KSAC)"],
-        ...     "window": 2160
-        ... }
-        >>> validate_bias_adjustment_station_data_param(params)
-        True
+    Examples
+    --------
+    >>> params = {
+    ...     "stations": ["Sacramento (KSAC)"],
+    ...     "window": 2160
+    ... }
+    >>> validate_bias_adjustment_station_data_param(params)
+    True
     """
     logger.debug(
         "validate_bias_adjustment_station_data_param called with value: %s", value
