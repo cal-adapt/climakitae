@@ -777,7 +777,7 @@ class Clip(DataProcessor):
         cells in the 3x3 neighborhood. Return indices so other datasets on
         the same grid can use the same selection.
 
-        Validity is checked in at most two reads: one time step of the
+        Validity is checked in at most two Dask computes: one time step of the
         nearest cell, then, only if that is NaN, every sample of the whole
         3x3 window in a single compute. Cells in the window usually share
         storage chunks, so one read of the window costs about the same as
