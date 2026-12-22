@@ -689,10 +689,10 @@ class _RangedValidator(ParameterValidator):
     """Validator with a known available_dates table for time_slice tests."""
 
     available_dates = {
-        ("WRF", "historical"): ("1980-09-01", "2014-08-31"),
-        ("WRF", "historical", "day"): ("1980-09-01", "2014-12-31"),
-        ("WRF", "ssp370"): ("2014-09-01", "2100-08-31"),
-        ("WRF", "ssp370", "1hr", "MODEL-A"): ("2014-09-01", "2059-12-31"),
+        ("WRF", "UCLA", "historical"): ("1980-09-01", "2014-08-31"),
+        ("WRF", "UCLA", "historical", "day"): ("1980-09-01", "2014-12-31"),
+        ("WRF", "UCLA", "ssp370"): ("2014-09-01", "2100-08-31"),
+        ("WRF", "UCLA", "ssp370", "1hr", "MODEL-A"): ("2014-09-01", "2059-12-31"),
     }
 
     def is_valid_query(self, query):
@@ -855,12 +855,21 @@ class TestCheckTimeSliceAvailable:
             q["source_id"] = source_id
         assert ranged_validator._check_time_slice_available(q, "cadcat") is expected
 
-    def test_table_list_ignores_other_models_overrides(self, ranged_validator):
+    def test_table_list_ignores_other_models_overrides(
+        self, ranged_validator, monkeypatch
+    ):
         """Another model's override does not widen the requested model's period."""
-        ranged_validator.available_dates = {
-            ("Sup3rCC", "ssp245"): ("2015-01-01", "2059-12-31"),
-            ("Sup3rCC", "ssp245", "1hr", "TaiESM1"): ("2015-01-01", "2099-12-31"),
-        }
+        monkeypatch.setattr(
+            _RangedValidator,
+            "available_dates",
+            {
+                ("Sup3rCC", "NLR", "ssp245"): ("2015-01-01", "2059-12-31"),
+                ("Sup3rCC", "NLR", "ssp245", "1hr", "TaiESM1"): (
+                    "2015-01-01",
+                    "2099-12-31",
+                ),
+            },
+        )
         q = _ts_query(
             (2070, 2080),
             activity_id="Sup3rCC",
@@ -871,6 +880,28 @@ class TestCheckTimeSliceAvailable:
         assert not ranged_validator._check_time_slice_available(q, "sup3rcc")
         q["source_id"] = "TaiESM1"
         assert ranged_validator._check_time_slice_available(q, "sup3rcc")
+
+    @pytest.mark.parametrize(
+        "institution_id,expected",
+        [("UCLA", False), ("UCSD", True), (["UCLA", "UCSD"], True), (None, True)],
+        ids=["ucla", "ucsd", "list_uses_union", "no_institution_uses_widest"],
+    )
+    def test_institution_id_selects_period(
+        self, ranged_validator, monkeypatch, institution_id, expected
+    ):
+        """Each institution's entry applies to that institution's data."""
+        monkeypatch.setattr(
+            _RangedValidator,
+            "available_dates",
+            {
+                ("WRF", "UCLA", "historical"): ("1980-09-01", "2014-08-31"),
+                ("WRF", "UCSD", "historical"): ("1981-01-01", "2014-12-31"),
+            },
+        )
+        q = _ts_query(("2014-09-01", "2014-12-31"), table_id="day")
+        if institution_id is not None:
+            q["institution_id"] = institution_id
+        assert ranged_validator._check_time_slice_available(q, "cadcat") is expected
 
     def test_source_id_in_warning(self, ranged_validator, caplog):
         """A single source_id is named in the warning."""

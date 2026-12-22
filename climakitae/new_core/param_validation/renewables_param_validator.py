@@ -27,11 +27,15 @@ class RenewablesValidator(ParameterValidator):
 
     """
 
-    # Period covered by the data per (activity_id, experiment_id)
+    # Period covered by the data per (activity_id, institution_id, experiment_id).
+    # Daily data starts a day before hourly data.
     available_dates = {
-        ("WRF", "historical"): ("1980-12-31", "2013-12-31"),
-        ("WRF", "reanalysis"): ("1980-12-31", "2019-12-31"),
-        ("WRF", "ssp370"): ("2014-12-31", "2098-12-31"),
+        ("WRF", "ERA", "historical"): ("1980-12-31", "2013-12-31"),
+        ("WRF", "ERA", "historical", "1hr"): ("1981-01-01", "2013-12-31"),
+        ("WRF", "ERA", "reanalysis"): ("1980-12-31", "2019-12-31"),
+        ("WRF", "ERA", "reanalysis", "1hr"): ("1981-01-01", "2019-12-31"),
+        ("WRF", "ERA", "ssp370"): ("2014-12-31", "2098-12-31"),
+        ("WRF", "ERA", "ssp370", "1hr"): ("2015-01-01", "2098-12-31"),
     }
 
     def __init__(self, catalog: DataCatalog):

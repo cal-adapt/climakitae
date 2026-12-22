@@ -45,7 +45,7 @@ Examples
 import logging
 from abc import ABC, abstractmethod
 from itertools import product
-from typing import Any, Callable, Dict, Optional, Tuple, Type
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
 import pandas as pd
 
@@ -258,8 +258,8 @@ class ParameterValidator(ABC):
         return defaults
 
     # Period covered by the data ("YYYY-MM-DD" first and last day), keyed by
-    # (activity_id, experiment_id). Optional table_id and source_id elements
-    # override the period for that table or model.
+    # (activity_id, institution_id, experiment_id). Optional table_id and
+    # source_id elements override the period for that table or model.
     available_dates: Dict[Tuple[str, ...], Tuple[str, str]] = {}
 
     @abstractmethod
@@ -788,14 +788,73 @@ class ParameterValidator(ABC):
         # Year bounds end at 23:59:59; compare whole days
         return start.normalize(), end.normalize()
 
+    @classmethod
+    def _available_period(
+        cls,
+        activity_id: str,
+        institution_ids: Optional[List[str]],
+        experiment_ids: List[str],
+        table_id: Any = UNSET,
+        source_ids: Optional[List[str]] = None,
+    ) -> Optional[Tuple[str, str]]:
+        """Return the (first, last) dates ``available_dates`` gives a selection.
+
+        For each requested institution, table and model, the most specific
+        entry is used. An unspecified institution_id, table_id or source_id
+        counts every matching entry, and several experiments use their
+        combined period.
+
+        Parameters
+        ----------
+        activity_id : str
+            The requested activity_id.
+        institution_ids : list of str, optional
+            The requested institution_ids. Empty or None counts every institution.
+        experiment_ids : list of str
+            The requested experiment_ids.
+        table_id : str, optional
+            The requested table_id. Anything but a string counts every table.
+        source_ids : list of str, optional
+            The requested source_ids. Empty or None counts every model.
+
+        Returns
+        -------
+        tuple of str or None
+            The first and last available dates, or None if no entry matches.
+        """
+        ranges = []
+        for exp in experiment_ids:
+            keys = [
+                k for k in cls.available_dates if k[0] == activity_id and k[2] == exp
+            ]
+            institutions = set(institution_ids or []) or {k[1] for k in keys}
+            if isinstance(table_id, str):
+                tables = {table_id}
+            else:
+                tables = {k[3] for k in keys if len(k) > 3} | {None}
+            if source_ids:
+                sources = set(source_ids)
+            else:
+                sources = {k[4] for k in keys if len(k) > 4} | {None}
+            for institution, table, source in product(institutions, tables, sources):
+                for key in (
+                    (activity_id, institution, exp, table, source),
+                    (activity_id, institution, exp, table),
+                    (activity_id, institution, exp),
+                ):
+                    if key in cls.available_dates:
+                        ranges.append(cls.available_dates[key])
+                        break
+        if not ranges:
+            return None
+        return min(r[0] for r in ranges), max(r[1] for r in ranges)
+
     def _check_time_slice_available(
         self, query: Dict[str, Any], catalog_name: str
     ) -> bool:
         """Check the requested time_slice against ``available_dates``.
 
-        For each requested table and model, the most specific entry is used.
-        An unspecified table_id or source_id counts every matching entry, and
-        several experiments use their combined period. Fails when the slice
+        The period comes from ``_available_period``. Fails when the slice
         falls entirely outside the period and warns when it only partially
         overlaps. Skipped when the query does not resolve to a known period.
 
@@ -820,6 +879,7 @@ class ParameterValidator(ABC):
         experiment_ids = query.get("experiment_id", UNSET)
         table_id = query.get("table_id", UNSET)
         source_ids = query.get("source_id", UNSET)
+        institution_ids = query.get("institution_id", UNSET)
         if not isinstance(activity_id, str) or experiment_ids is UNSET:
             return True
         if isinstance(experiment_ids, str):
@@ -828,25 +888,15 @@ class ParameterValidator(ABC):
             source_ids = [source_ids]
         elif source_ids is UNSET or source_ids is None:
             source_ids = []
+        if isinstance(institution_ids, str):
+            institution_ids = [institution_ids]
+        elif institution_ids is UNSET or institution_ids is None:
+            institution_ids = []
 
-        ranges = []
-        for exp in experiment_ids:
-            keys = [k for k in self.available_dates if k[:2] == (activity_id, exp)]
-            if isinstance(table_id, str):
-                tables = {table_id}
-            else:
-                tables = {k[2] for k in keys if len(k) > 2} | {None}
-            sources = set(source_ids) or {k[3] for k in keys if len(k) > 3} | {None}
-            for table, source in product(tables, sources):
-                for key in (
-                    (activity_id, exp, table, source),
-                    (activity_id, exp, table),
-                    (activity_id, exp),
-                ):
-                    if key in self.available_dates:
-                        ranges.append(self.available_dates[key])
-                        break
-        if not ranges:
+        period = self._available_period(
+            activity_id, institution_ids, experiment_ids, table_id, source_ids
+        )
+        if period is None:
             logger.debug(
                 "No known time range for activity_id=%s experiment_id=%s "
                 "table_id=%s; skipping time_slice availability check.",
@@ -856,8 +906,7 @@ class ParameterValidator(ABC):
             )
             return True
 
-        first = min(r[0] for r in ranges)
-        last = max(r[1] for r in ranges)
+        first, last = period
         described = f"{activity_id} {', '.join(experiment_ids)}"
         if isinstance(table_id, str):
             described += f" {table_id}"

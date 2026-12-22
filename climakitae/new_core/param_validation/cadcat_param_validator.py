@@ -29,15 +29,17 @@ class DataValidator(ParameterValidator):
 
     """
 
-    # Period covered by the data per (activity_id, experiment_id)
+    # Period covered by the data per (activity_id, institution_id, experiment_id)
     available_dates = {
-        ("LOCA2", "historical"): ("1950-01-01", "2014-12-31"),
-        **{("LOCA2", ssp): ("2015-01-01", "2100-12-31") for ssp in _SSPS},
-        ("WRF", "historical"): ("1980-09-01", "2014-08-31"),
-        # Some daily variables run to the end of 2014
-        ("WRF", "historical", "day"): ("1980-09-01", "2014-12-31"),
-        ("WRF", "reanalysis"): ("1980-09-01", "2020-08-31"),
-        **{("WRF", ssp): ("2014-09-01", "2100-08-31") for ssp in _SSPS},
+        ("LOCA2", "UCSD", "historical"): ("1950-01-01", "2014-12-31"),
+        **{("LOCA2", "UCSD", ssp): ("2015-01-01", "2100-12-31") for ssp in _SSPS},
+        ("WRF", "UCLA", "historical"): ("1980-09-01", "2014-08-31"),
+        ("WRF", "UCLA", "reanalysis"): ("1980-09-01", "2020-08-31"),
+        **{("WRF", "UCLA", ssp): ("2014-09-01", "2100-08-31") for ssp in _SSPS},
+        ("WRF", "CAE", "historical"): ("1980-09-01", "2014-08-31"),
+        ("WRF", "CAE", "ssp370"): ("2014-09-01", "2100-08-31"),
+        ("WRF", "UCSD", "historical"): ("1981-01-01", "2014-12-31"),
+        ("WRF", "UCSD", "ssp370"): ("2015-01-01", "2099-12-31"),
     }
 
     def __init__(self, catalog: DataCatalog):

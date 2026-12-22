@@ -562,13 +562,17 @@ class TestDataValidatorTimeSlice:
 
     @staticmethod
     def _query(
-        time_slice, activity_id="WRF", experiment_id="historical", table_id=None
+        time_slice,
+        activity_id="WRF",
+        experiment_id="historical",
+        table_id=None,
+        institution_id="UCLA",
     ):
         if table_id is None:
             table_id = "1hr" if activity_id == "WRF" else "day"
         query = {
             "activity_id": activity_id,
-            "institution_id": "UCLA",
+            "institution_id": institution_id,
             "experiment_id": [experiment_id],
             "table_id": table_id,
             "grid_label": "d03",
@@ -628,16 +632,27 @@ class TestDataValidatorTimeSlice:
         mock_parent.assert_called_once()
 
     @pytest.mark.parametrize(
-        "table_id,expected",
-        [("1hr", None), ("day", {"ok": True})],
+        "institution_id,table_id,expected",
+        [
+            ("UCLA", "1hr", None),
+            ("UCLA", "day", None),
+            ("UCSD", "day", {"ok": True}),
+        ],
+        ids=["ucla_hourly", "ucla_daily", "ucsd_daily"],
     )
-    def test_last_months_depend_on_table(self, table_id, expected):
-        """WRF historical hourly ends 2014-08-31; daily runs to 2014-12-31."""
+    def test_last_months_depend_on_institution(
+        self, institution_id, table_id, expected
+    ):
+        """WRF historical from UCLA ends 2014-08-31; UCSD runs to 2014-12-31."""
         with patch(
             "climakitae.new_core.param_validation.abc_param_validation.ParameterValidator._is_valid_query",
             return_value={"ok": True},
         ):
             result = self.validator.is_valid_query(
-                self._query(("2014-09-01", "2014-12-31"), table_id=table_id)
+                self._query(
+                    ("2014-09-01", "2014-12-31"),
+                    table_id=table_id,
+                    institution_id=institution_id,
+                )
             )
         assert result == expected
