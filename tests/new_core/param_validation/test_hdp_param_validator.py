@@ -8,8 +8,8 @@ that provides parameter validation for historical data platform queries.
 import warnings
 from unittest.mock import MagicMock, patch
 
-import pandas as pd
 import pytest
+
 from climakitae.core.constants import UNSET
 from climakitae.new_core.param_validation.hdp_param_validator import HDPValidator
 
@@ -432,6 +432,7 @@ class TestHDPValidatorStationIdValidation:
     def test_query_with_all_valid_station_ids_passes(self):
         """Test that query with all valid station_ids passes."""
         import pandas as pd
+
         from climakitae.new_core.param_validation.abc_param_validation import (
             ParameterValidator,
         )

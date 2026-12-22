@@ -95,7 +95,7 @@ Valid season codes (climatological):
 
 For the `cadcat`, `renewable energy generation` and `sup3rcc` catalogs, a time slice is checked against the dates the requested data covers before any data is loaded:
 
-- **Entirely outside the available dates**: `.get()` logs a warning naming the available range and returns `None`. Previously it returned an empty dataset.
+- **Entirely outside the available dates**: `.get()` logs a warning naming the available range and returns `None`.
 - **Partly outside**: `.get()` logs a warning and returns only the overlapping period.
 
 ## Code References
