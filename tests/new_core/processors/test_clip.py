@@ -2714,6 +2714,7 @@ class TestClipDictToPointSharedSelection:
         np.testing.assert_allclose(result["a"]["tas"].values, [2.0, 3.0])
 
 
+@pytest.mark.integration
 class TestClipThenConcatIntegration:
     """Run clip and then concat, as the pipeline does, on synthetic data.
 
