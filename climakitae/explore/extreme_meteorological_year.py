@@ -1735,7 +1735,7 @@ class persistence_XMY:
         data.attrs["timezone"] = self._timezone_name
 
         # Remove Feb 29 leap day after local time conversion
-        data.sel(time=~((data.time.dt.month == 2) & (data.time.dt.day == 29)))
+        data = data.sel(time=~((data.time.dt.month == 2) & (data.time.dt.day == 29)))
 
         # Get desired time slice in local time
         data = data.sel(
