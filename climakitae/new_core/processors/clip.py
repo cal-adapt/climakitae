@@ -346,13 +346,15 @@ class Clip(DataProcessor):
         xr.Dataset, xr.DataArray, or iterable
             Clipped data. Multi-variable point queries use a common selected
             cell across all requested fields and preserve missing measurements.
+            For a dict, keys whose clip produced no data are dropped with a
+            warning, so no value is None.
 
         Raises
         ------
         ValueError
-            If a single-point clip finds no valid data for any key: the
-            nearest grid cell and its 3x3 neighborhood are all NaN (e.g. the
-            point is over water or outside the dataset's domain). Also raised
+            If clipping a dict produces no data for any key; for a single
+            point, the nearest grid cell and its 3x3 neighborhood are all NaN
+            (e.g. the point is over water or outside the dataset's domain). Also raised
             if ``value`` or ``result`` has an unsupported type, station
             clipping fails, no geometry can be created for a boundary clip,
             or clipping produces no result.
@@ -449,13 +451,6 @@ class Clip(DataProcessor):
                 # Clip each dataset in the dictionary
                 if self.is_single_point:
                     ret = self._clip_dict_to_point(result, self.lat, self.lon)
-                    if ret and all(v is None for v in ret.values()):
-                        raise ValueError(
-                            f"No data found at or near point ({self.lat}, "
-                            f"{self.lon}): the nearest grid cell and its 3x3 "
-                            "neighborhood have no valid values. The point may "
-                            "be over water or outside the dataset's domain."
-                        )
                 elif self.is_multi_point:
                     ret = {
                         key: self._clip_data_to_points_as_mask(
@@ -519,6 +514,9 @@ class Clip(DataProcessor):
                 raise ValueError(
                     f"Invalid result type for clipping. Expected dict, xr.Dataset, xr.DataArray, or Iterable but got {type(result)}."
                 )
+
+        if isinstance(ret, dict):
+            ret = self._drop_empty_results(ret)
 
         if ret is None:
             raise ValueError("Clipping operation failed to produce valid results.")
@@ -693,6 +691,43 @@ class Clip(DataProcessor):
             drop=True,
             all_touched=True,
         )
+
+    def _drop_empty_results(
+        self, ret: Dict[str, xr.Dataset | xr.DataArray | None]
+    ) -> Dict[str, xr.Dataset | xr.DataArray]:
+        """Remove keys whose clip produced no data.
+
+        Later steps such as ``concat`` expect every value to be a Dataset or
+        DataArray, so a dict result never contains None. Log the dropped keys,
+        and raise if no key has data.
+
+        Raises
+        ------
+        ValueError
+            If no key has data.
+        """
+        dropped = [key for key, value in ret.items() if value is None]
+        if not dropped:
+            return ret
+
+        kept = {key: value for key, value in ret.items() if value is not None}
+        if not kept:
+            if self.is_single_point:
+                raise ValueError(
+                    f"No data found at or near point ({self.lat}, {self.lon}): "
+                    "the nearest grid cell and its 3x3 neighborhood have no "
+                    "valid values. The point may be over water or outside the "
+                    "dataset's domain."
+                )
+            raise ValueError("Clipping produced no data for any dataset.")
+
+        logger.warning(
+            "Clipping produced no data for %d of %d datasets; dropping them: %s",
+            len(dropped),
+            len(ret),
+            ", ".join(str(key) for key in dropped),
+        )
+        return kept
 
     @staticmethod
     def _is_multivariable_dataset(dataset: xr.Dataset | xr.DataArray) -> bool:
@@ -929,7 +964,9 @@ class Clip(DataProcessor):
                 selection = ((dim1, dim2), cells)
                 # Cache the selection even when ``cells`` is empty, so other
                 # simulations on this grid do not repeat a search that found
-                # no data.
+                # no data. This can be done because all simulations share the
+                # same spatial masks; if simulations have different landmasks,
+                # this logic would fail.
                 selections.append((value, (dim1, dim2), cells))
 
             (dim1, dim2), cells = selection
