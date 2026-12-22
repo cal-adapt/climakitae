@@ -22,22 +22,32 @@ from climakitae.explore.extreme_meteorological_year import (
 )
 
 
+def make_picked(years, hours_of_year):
+    """Helper to build a mock xr.DataArray matching the expected coords for testing
+    reformatted_time_coordinate()."""
+    return xr.DataArray(
+        data=np.zeros(len(years)),
+        coords={
+            "year": ("time", np.array(years)),
+            "hour_of_year": ("time", np.array(hours_of_year)),
+        },
+        dims=["time"],
+    )
+
+
+def _expected_non_leap_hours(start_year: int, end_year: int) -> pd.DatetimeIndex:
+    idx = pd.date_range(
+        start=f"{start_year}-01-01 00:00:00",
+        end=f"{end_year}-12-31 23:00:00",
+        freq="h",
+    )
+    return idx[~((idx.month == 2) & (idx.day == 29))]
+
+
 class TestFunctionsForXMY:
     """Test the general functions that are not part of the shock_XMY class."""
 
-    def make_picked(years, hours_of_year):
-        """Helper to build a mock xr.DataArray matching the expected coords for testing
-        reformatted_time_coordinate()."""
-        return xr.DataArray(
-            data=np.zeros(len(years)),
-            coords={
-                "year": ("time", np.array(years)),
-                "hour_of_year": ("time", np.array(hours_of_year)),
-            },
-            dims=["time"],
-        )
-
-    def test_reformatted_time_coordinate_leap_year_skips_feb_29_boundary():
+    def test_reformatted_time_coordinate_leap_year_skips_feb_29_boundary(self):
         """Verify exact hour transition from Feb 28 23:00 to Mar 01 00:00 in a leap year."""
         picked = make_picked(
             years=[2024, 2024, 2024, 2024],
@@ -55,7 +65,7 @@ class TestFunctionsForXMY:
         )
         pd.testing.assert_index_equal(result, expected)
 
-    def test_reformatted_time_coordinate_leap_year_end_of_year():
+    def test_reformatted_time_coordinate_leap_year_end_of_year(self):
         """Verify hour 8760 lands on Dec 31 23:00 even in a leap year."""
         picked = make_picked(years=[2020, 2024], hours_of_year=[8760, 8760])
         result = reformatted_time_coordinate(picked)
@@ -68,7 +78,7 @@ class TestFunctionsForXMY:
         )
         pd.testing.assert_index_equal(result, expected)
 
-    def test_reformatted_time_coordinate_non_leap_year_unaffected():
+    def test_reformatted_time_coordinate_non_leap_year_unaffected(self):
         """Verify non-leap years (including 1900/2100 century exceptions) are not shifted."""
         picked = make_picked(
             years=[2023, 2023, 2100, 2100],
@@ -87,7 +97,9 @@ class TestFunctionsForXMY:
         pd.testing.assert_index_equal(result, expected)
 
     @pytest.mark.parametrize("year", [2000, 2020, 2024, 2028])
-    def test_reformatted_time_coordinate_full_leap_year_never_contains_feb_29(year):
+    def test_reformatted_time_coordinate_full_leap_year_never_contains_feb_29(
+        self, year
+    ):
         """Check all 8,760 hours of a leap year for invalid date."""
         hours = np.arange(1, 8761)
         years = np.full(8760, year)
@@ -100,7 +112,7 @@ class TestFunctionsForXMY:
         assert result[0] == f"{year}-01-01 00:00"
         assert result[-1] == f"{year}-12-31 23:00"
 
-    def test_reformatted_time_coordinate_mixed_leap_and_non_leap_years():
+    def test_reformatted_time_coordinate_mixed_leap_and_non_leap_years(self):
         """Ensure the boolean mask applies row-by-row in a mixed array."""
         picked = make_picked(
             years=[2023, 2024, 2024, 2025, 2000],
@@ -530,9 +542,8 @@ class TestXMYClass:
         assert "simulation" in result.dims
         assert (result.simulation.values == xmy.simulations).all()
 
-    def test_fetch_raw_variable_excludes_leap_days(
-        # Replace with the actual fixture/parameters expected by _fetch_raw_variable
-    ):
+    @pytest.mark.integration
+    def test_fetch_raw_variable_excludes_leap_days(self):
         """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
         # Example span containing leap years (2020 and 2024) and non-leap years
         lat = 33.56
@@ -559,9 +570,8 @@ class TestXMYClass:
             leap_day_mask
         ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
 
-    def test_fetch_raw_variable_contains_all_non_leap_hourly_timestamps(
-        # Replace with the actual fixture/parameters expected by _fetch_raw_variable
-    ):
+    @pytest.mark.integration
+    def test_fetch_raw_variable_contains_all_non_leap_hourly_timestamps(self):
         """Ensure every non-leap hour in the year range is present (365 * 24 per year)."""
         lat = 33.56
         lon = -117.81
