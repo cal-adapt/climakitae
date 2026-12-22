@@ -92,7 +92,9 @@ WEIGHTS_PER_VAR = {
 }
 
 
-def _match_simulations(catalog_sims: list, legacy_sims: list[str]) -> dict:
+def _match_simulations(
+    catalog_sims: list, legacy_sims: list[str], skip_missing: bool = False
+) -> dict:
     """Map ClimateData simulation names to the legacy TMY simulation names.
 
     A catalog name such as "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1"
@@ -106,6 +108,11 @@ def _match_simulations(catalog_sims: list, legacy_sims: list[str]) -> dict:
         Simulation names in the ClimateData result.
     legacy_sims : list of str
         Legacy simulation names, e.g. "WRF_EC-Earth3_r1i1p1f1".
+    skip_missing : bool, optional
+        Leave out a legacy simulation that matches no catalog simulation
+        instead of raising. A warming-level query drops a simulation that has
+        no window at that warming level, so its result can lack some
+        simulations. Default False.
 
     Returns
     -------
@@ -116,7 +123,8 @@ def _match_simulations(catalog_sims: list, legacy_sims: list[str]) -> dict:
     Raises
     ------
     ValueError
-        If a legacy simulation matches no catalog simulation, or more than one.
+        If a legacy simulation matches more than one catalog simulation, or
+        none unless ``skip_missing`` is set.
     """
     sim_mapping = {}
     for legacy_sim in legacy_sims:
@@ -132,6 +140,8 @@ def _match_simulations(catalog_sims: list, legacy_sims: list[str]) -> dict:
                 and cd_parts[-1] == member_id
             ):
                 matches.append(cd_sim)
+        if not matches and skip_missing:
+            continue
         if len(matches) != 1:
             raise ValueError(
                 f"Expected one simulation for {legacy_sim}, found {len(matches)} "
@@ -841,7 +851,13 @@ class TMY:
             # self.simulations values: "WRF_EC-Earth3_r1i1p1f1"
             all_sims = list(data.simulation.values)
             # maps ClimateData sim name → legacy sim name
-            sim_mapping = _match_simulations(all_sims, self.simulations)
+            # A warming-level query leaves out simulations with no window at
+            # that level
+            sim_mapping = _match_simulations(
+                all_sims,
+                self.simulations,
+                skip_missing=self.warming_level is not UNSET,
+            )
 
             # Select and rename to legacy simulation names
             matched_cd_sims = list(sim_mapping.keys())

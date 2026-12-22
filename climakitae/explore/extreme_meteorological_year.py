@@ -553,7 +553,13 @@ class shock_XMY:
             # self.simulations values: "WRF_EC-Earth3_r1i1p1f1"
             all_sims = list(data.simulation.values)
             # maps ClimateData sim name → legacy sim name
-            sim_mapping = _match_simulations(all_sims, self.simulations)
+            # A warming-level query leaves out simulations with no window at
+            # that level
+            sim_mapping = _match_simulations(
+                all_sims,
+                self.simulations,
+                skip_missing=self.warming_level is not UNSET,
+            )
 
             # Select and rename to legacy simulation names
             matched_cd_sims = list(sim_mapping.keys())
@@ -1666,7 +1672,13 @@ class persistence_XMY:
             # self.simulations values: "WRF_EC-Earth3_r1i1p1f1"
             all_sims = list(data.simulation.values)
             # maps ClimateData sim name → legacy sim name
-            sim_mapping = _match_simulations(all_sims, self.simulations)
+            # A warming-level query leaves out simulations with no window at
+            # that level
+            sim_mapping = _match_simulations(
+                all_sims,
+                self.simulations,
+                skip_missing=self.warming_level is not UNSET,
+            )
 
             # Select and rename to legacy simulation names
             matched_cd_sims = list(sim_mapping.keys())

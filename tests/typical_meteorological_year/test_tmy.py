@@ -1120,3 +1120,30 @@ class TestMatchSimulations:
     def test_no_exact_match_raises(self, catalog_sims):
         with pytest.raises(ValueError, match="WRF_EC-Earth3_r1i1p1f1"):
             _match_simulations(catalog_sims, ["WRF_EC-Earth3_r1i1p1f1"])
+
+    def test_skip_missing_leaves_out_unmatched_simulations(self):
+        catalog_sims = [
+            "wrf_ucla_ec-earth3-veg_historical+ssp370_r1i1p1f1",
+            "wrf_ucla_taiesm1_historical+ssp370_r1i1p1f1",
+            "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1",
+        ]
+        legacy = [
+            "WRF_EC-Earth3_r1i1p1f1",
+            "WRF_MPI-ESM1-2-HR_r3i1p1f1",
+            "WRF_TaiESM1_r1i1p1f1",
+            "WRF_MIROC6_r1i1p1f1",
+        ]
+        assert _match_simulations(catalog_sims, legacy, skip_missing=True) == {
+            "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1": "WRF_EC-Earth3_r1i1p1f1",
+            "wrf_ucla_taiesm1_historical+ssp370_r1i1p1f1": "WRF_TaiESM1_r1i1p1f1",
+        }
+
+    def test_skip_missing_still_raises_for_an_ambiguous_match(self):
+        catalog_sims = [
+            "wrf_ucla_ec-earth3_historical+ssp370_r1i1p1f1",
+            "wrf_ucla_ec-earth3_ssp370_r1i1p1f1",
+        ]
+        with pytest.raises(ValueError, match="found 2"):
+            _match_simulations(
+                catalog_sims, ["WRF_EC-Earth3_r1i1p1f1"], skip_missing=True
+            )
