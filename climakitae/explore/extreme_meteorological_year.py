@@ -1794,7 +1794,8 @@ class persistence_XMY:
         data = data.assign_coords(time=local_time)
 
         # Get desired time slice in local time. In the warming level case there may be
-        # some missing hours at the end of the timeseries; that will be addressed later.
+        # some missing hours at the end of the timeseries; that will be addressed
+        # later in analysis.
         data = data.sel(
             {"time": slice(f"{self.start_year}-01-01-00", f"{self.end_year}-12-31-23")}
         )
