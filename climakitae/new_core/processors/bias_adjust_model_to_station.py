@@ -255,7 +255,9 @@ class BiasAdjustModelToStation(DataProcessor):
         self.catalog: Union[DataCatalog, object] = UNSET
         self.needs_catalog = True
 
-    def _preprocess_hdp(self, ds: xr.Dataset, hdp_variable: str = "tas") -> xr.Dataset:
+    def _preprocess_hdp(
+        self, ds: xr.Dataset, hdp_variable: str = "tas", label: Optional[str] = None
+    ) -> xr.Dataset:
         """Preprocess HDP station data for bias adjustment.
 
         This method prepares a single station's raw HDP dataset by:
@@ -275,6 +277,8 @@ class BiasAdjustModelToStation(DataProcessor):
         hdp_variable : str, optional
             Name of the HDP data variable to bias-adjust against (default:
             "tas"). See `_VARIABLE_ID_TO_HDP_VARIABLE`.
+        label : str, optional
+            Station name for error messages (default: the HDP station_id).
 
         Returns
         -------
@@ -289,6 +293,7 @@ class BiasAdjustModelToStation(DataProcessor):
             its accepted aliases).
         """
         station_id = str(ds["station"].values.item())
+        label = label or station_id
         source_variable = next(
             (
                 v
@@ -304,7 +309,7 @@ class BiasAdjustModelToStation(DataProcessor):
                 if hdp_name == hdp_variable
             )
             raise ValueError(
-                f"HDP station '{station_id}' does not have a '{requested_variable}' "
+                f"Station '{label}' does not have a '{requested_variable}' "
                 "variable available for bias adjustment."
             )
 
@@ -319,7 +324,7 @@ class BiasAdjustModelToStation(DataProcessor):
         normalized_units = _HDP_UNIT_ALIASES.get(units, units)
         if normalized_units != "K":
             raise ValueError(
-                f"HDP station '{station_id}' {source_variable} units are "
+                f"Station '{label}' {source_variable} units are "
                 f"'{units}', expected Kelvin."
             )
         ds[source_variable].attrs["units"] = normalized_units
@@ -436,10 +441,11 @@ class BiasAdjustModelToStation(DataProcessor):
             station_identifiers, hdp_catalog.df
         )
 
+        entered = dict(zip(station_ids, self.stations))
         logger.info(
             "Loading HDP station data for network(s) '%s', station(s): %s",
             ", ".join(network_ids),
-            ", ".join(station_ids),
+            ", ".join(self.stations),
         )
 
         station_datasets = hdp_catalog.search(station_id=station_ids).to_dataset_dict(
@@ -448,16 +454,21 @@ class BiasAdjustModelToStation(DataProcessor):
             progressbar=False,
         )
 
-        found = {str(ds["station"].values.item()) for ds in station_datasets.values()}
-        missing = set(station_ids) - found
+        by_id = {
+            str(ds["station"].values.item()): ds for ds in station_datasets.values()
+        }
+        missing = set(station_ids) - set(by_id)
         if missing:
             raise ValueError(
                 f"Could not load HDP data for the following station(s): "
-                f"{', '.join(sorted(missing))}."
+                f"{', '.join(sorted(entered[s] for s in missing))}."
             )
 
+        # Keep the order of self.stations, so data variables line up with the
+        # names as entered
         processed = [
-            self._preprocess_hdp(ds, hdp_variable) for ds in station_datasets.values()
+            self._preprocess_hdp(by_id[station_id], hdp_variable, entered[station_id])
+            for station_id in station_ids
         ]
         station_ds = xr.merge(processed, join="outer")
 
@@ -493,10 +504,9 @@ class BiasAdjustModelToStation(DataProcessor):
             Historical climate model data for training QDM (noleap calendar).
             If None, assumes gridded_da contains the historical period (legacy behavior).
         station_names : list[str], optional
-            Station identifiers, used only to produce clearer error messages
-            when `obs_da`/`gridded_da` are multi-station stacked arrays (whose
-            `.name` is not station-identifying). Falls back to
-            `str(obs_da.name)` when not provided.
+            Station names for error messages, in the order of the `station`
+            dimension. Falls back to the station coordinate, or
+            `str(obs_da.name)`, when not provided.
 
         Returns
         -------
@@ -646,8 +656,9 @@ class BiasAdjustModelToStation(DataProcessor):
         if short.any():
             if "station" in years_with_overlap.dims:
                 short_counts = years_with_overlap.where(short, drop=True)
+                labels = dict(zip(obs_full["station"].values, station_names or []))
                 detail = ", ".join(
-                    f"{station} ({int(n)} overlapping year(s)"
+                    f"{labels.get(station, station)} ({int(n)} overlapping year(s)"
                     + (f"; {_record_span(station)}" if station_is_limit else "")
                     + ")"
                     for station, n in zip(
@@ -939,7 +950,12 @@ class BiasAdjustModelToStation(DataProcessor):
             station_stacked,
             gridded_stacked,
             historical_da=historical_stacked,
-            station_names=station_names,
+            # Names as entered; the HDP ids if duplicates collapsed on loading
+            station_names=(
+                list(self.stations)
+                if len(self.stations) == len(station_names)
+                else station_names
+            ),
         )
 
         # Keep 'station' as an actual dimension on a single data variable,

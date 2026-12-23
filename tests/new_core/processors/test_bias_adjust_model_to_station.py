@@ -913,15 +913,23 @@ class TestBiasCorrectStationDataExecution:
                 np.random.rand(len(times)) + 280.0,
                 dims=("time",),
                 coords={"time": times},
-                attrs={"units": "K", "coordinates": (lat, lon), "elevation": "10 m"},
+                attrs={
+                    "units": "K",
+                    "coordinates": (lat, lon),
+                    "elevation": "10 m",
+                },
             )
 
-        # Building the Dataset unions the two time axes, NaN-padding each
-        # station outside its own record, just as real HDP loading does.
+        # Keyed by HDP station_id in the order of `stations`, as the loader
+        # returns. Building the Dataset NaN-pads each station outside its record.
         mock_load.return_value = xr.Dataset(
             {
-                "KSAC": station("1981-01-01", "2000-12-31", 38.5, -121.5),
-                "KSFO": station("1991-01-01", "2010-12-31", 37.6, -122.4),
+                "ASOSAWOS_72483023232": station(
+                    "1981-01-01", "2000-12-31", 38.5, -121.5
+                ),
+                "ASOSAWOS_72494023234": station(
+                    "1991-01-01", "2010-12-31", 37.6, -122.4
+                ),
             }
         )
         mock_get_closest.return_value = model_da
@@ -932,6 +940,8 @@ class TestBiasCorrectStationDataExecution:
         message = str(excinfo.value)
         assert "KSAC (20 overlapping year(s); station data covers 1981-2000)" in message
         assert "KSFO (20 overlapping year(s); station data covers 1991-2010)" in message
+        # Named as entered, not by HDP station_id
+        assert "ASOSAWOS" not in message
 
     @patch.object(BiasAdjustModelToStation, "_load_station_data")
     @patch.object(BiasAdjustModelToStation, "_process_single_dataset")
