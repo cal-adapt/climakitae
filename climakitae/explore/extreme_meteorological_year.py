@@ -208,6 +208,63 @@ def reformatted_time_coordinate(picked):
     return result.strftime("%Y-%m-%d %H:%M")
 
 
+def get_local_time_coordinate(time, offset_hours):
+    """Use offset hours to shift a time axis (i.e. shift UTC to local time).
+
+    This is a little complicated because we want to used a cached offset to avoid
+    repeated CSV reads (from the convert_to_local_time processor) and we want
+    to work in a no-leap calendar.
+
+    Parameters
+    ----------
+    time: xr.DataArray
+        The time axis data
+    offset_hours: int
+        The number of hours by which to shift the time.
+
+    Returns
+    -------
+    pd.Series
+    """
+    delta = pd.Timedelta(hours=offset_hours)
+
+    t = pd.DatetimeIndex(time.values)
+    orig_year = t.year.to_numpy()
+
+    # Map onto a non-leap reference year so shifting never lands on Feb 29
+    ref_year_int = 1900
+    ref_year_array = np.where(t, ref_year_int, ref_year_int)
+    ref_time = pd.to_datetime(
+        {
+            "year": ref_year_array,
+            "month": t.month,
+            "day": t.day,
+            "hour": t.hour,
+            "minute": t.minute,
+            "second": t.second,
+        }
+    )
+    # shifted_ref gives you the shifted date but assigned to the reference no-leap year
+    shifted_ref = ref_time + delta
+
+    # Track year rollovers caused by the offset (e.g., 2001-01-01 - 8h -> 2000-12-31)
+    year_shift = shifted_ref.apply(lambda x: x.year - ref_year_int).to_numpy()
+
+    # Now use the correct year
+    local_time = pd.to_datetime(
+        {
+            "year": orig_year + year_shift,
+            "month": shifted_ref.apply(lambda x: x.month),
+            "day": shifted_ref.apply(lambda x: x.day),
+            "hour": shifted_ref.apply(lambda x: x.hour),
+            "minute": shifted_ref.apply(lambda x: x.minute),
+            "second": shifted_ref.apply(lambda x: x.second),
+        }
+    )
+
+    return local_time
+
+
 class shock_XMY:
     """Encapsulate the code needed to generate Typical Meteorological Year (shock XMY) files.
 
@@ -1651,7 +1708,9 @@ class persistence_XMY:
 
         processes = {
             "clip": (self.stn_lat, self.stn_lon),
-            "drop_leap_days": "no",
+            # Leap days are dropped automatically by the warming levels processor.
+            # Setting this explicitly for time-based loads for consistency.
+            "drop_leap_days": "yes",
         }
 
         if self.warming_level is not UNSET:
@@ -1729,15 +1788,13 @@ class persistence_XMY:
             data = data.sel(simulation=matched_cd_sims)
             data["simulation"] = [sim_mapping[s] for s in matched_cd_sims]
 
-        # Work in local time (cached offset avoids repeated CSV reads)
+        # Now shifting the data from UTC to local time.
         offset_hours = self._get_utc_offset_hours()
-        data["time"] = data.time + pd.Timedelta(hours=offset_hours)
-        data.attrs["timezone"] = self._timezone_name
+        local_time = get_local_time_coordinate(data["time"], offset_hours)
+        data = data.assign_coords(time=local_time)
 
-        # Remove Feb 29 leap day after local time conversion
-        data = data.sel(time=~((data.time.dt.month == 2) & (data.time.dt.day == 29)))
-
-        # Get desired time slice in local time
+        # Get desired time slice in local time. In the warming level case there may be
+        # some missing hours at the end of the timeseries; that will be addressed later.
         data = data.sel(
             {"time": slice(f"{self.start_year}-01-01-00", f"{self.end_year}-12-31-23")}
         )
