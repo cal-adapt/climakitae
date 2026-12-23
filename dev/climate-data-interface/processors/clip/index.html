@@ -3273,7 +3273,10 @@ single-variable data, the processor finds the point cells once for each
 spatial grid and uses the same cells for every simulation on that grid
 (<code>_clip_dict_to_point</code>). The first simulation on each grid decides whether
 the nearest cell is valid. If one sample is missing, the processor checks
-the full series for that cell. It uses neighbors only if every sample is missing.</p>
+the full series for that cell. It uses neighbors only if every sample is missing.
+If the nearest cell and all of its 3×3 neighbors have no data, that result is
+also kept for the grid: the search runs once, logs one warning, and <code>clip</code>
+raises a <code>ValueError</code> instead of searching again for each simulation.</p>
 <p><strong>Algorithm (<code>_clip_data_to_point</code>, single measurement field):</strong></p>
 <ol>
 <li>Call <code>get_closest_gridcell(dataset, lat, lon)</code> and check if it has valid data on a sample slice.</li>
@@ -3615,7 +3618,7 @@ choose among cells.</p>
 <h3 id="result-dispatch">Result Dispatch</h3>
 <p>The second <code>match</code> in <code>execute</code> routes the input data:</p>
 <ul>
-<li><strong>dict</strong>: per-key clip; mode flag selects the clipper. <code>clip</code> runs before <code>concat</code>, so a gridded query usually arrives here as one dataset per simulation. A single point uses <code>_clip_dict_to_point</code>, which finds the cells once for each spatial grid and uses them for every key on that grid.</li>
+<li><strong>dict</strong>: per-key clip; mode flag selects the clipper. <code>clip</code> runs before <code>concat</code>, so a gridded query usually arrives here as one dataset per simulation. A single point uses <code>_clip_dict_to_point</code>, which finds the cells once for each spatial grid and uses them for every key on that grid. This includes a search that finds no valid cells. Keys whose clip produced no data are dropped with a warning naming them, so the dict passed to <code>concat</code> never contains <code>None</code>. If no key has data, <code>execute</code> raises <code>ValueError</code>.</li>
 <li><strong>Dataset / DataArray</strong>: single clip via the matching mode’s clipper.</li>
 <li><strong>list / tuple</strong>: per-item clip, container type preserved; <code>None</code> results filtered out for point modes.</li>
 </ul>
@@ -3624,7 +3627,7 @@ choose among cells.</p>
 <h3 id="error-handling">Error Handling</h3>
 <ul>
 <li>Invalid station code, missing boundary key, or unsupported <code>value</code> type → <code>ValueError</code>.</li>
-<li>All-NaN single point with no valid 3×3 neighbors → <code>_clip_data_to_point</code> returns <code>None</code>; the per-item paths filter these out.</li>
+<li>All-NaN single point with no valid 3×3 neighbors → for a dict (the usual gridded case), keys without data are dropped with a warning; if no key has data, <code>clip</code> raises <code>ValueError</code> naming the point, which is probably over water or outside the dataset's domain. For a single Dataset or DataArray, <code>_clip_data_to_point</code> returns <code>None</code> and <code>execute</code> raises the generic "failed to produce valid results" <code>ValueError</code>. The list and tuple paths drop <code>None</code> items and raise only if none remain.</li>
 <li>Failed CRS detection on WRF data missing required CF attributes → <code>ValueError</code> with the missing key.</li>
 </ul>
 <h2 id="common-patterns">Common Patterns</h2>
