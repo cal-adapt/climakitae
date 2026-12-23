@@ -950,12 +950,7 @@ class BiasAdjustModelToStation(DataProcessor):
             station_stacked,
             gridded_stacked,
             historical_da=historical_stacked,
-            # Names as entered; the HDP ids if duplicates collapsed on loading
-            station_names=(
-                list(self.stations)
-                if len(self.stations) == len(station_names)
-                else station_names
-            ),
+            station_names=list(self.stations),
         )
 
         # Keep 'station' as an actual dimension on a single data variable,

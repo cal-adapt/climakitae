@@ -430,6 +430,43 @@ class TestValidateStations:
     @patch(
         "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._get_station_metadata"
     )
+    @pytest.mark.parametrize(
+        "stations,expected",
+        [
+            (["KSAC", "KSAC"], "'KSAC' (same station as 'KSAC')"),
+            (
+                ["KSAC", "ASOSAWOS_72483023225"],
+                "'ASOSAWOS_72483023225' (same station as 'KSAC')",
+            ),
+        ],
+        ids=["repeated", "code_and_its_id"],
+    )
+    def test_duplicate_stations_rejected(
+        self, mock_get_metadata, mock_get_legacy_metadata, stations, expected
+    ):
+        """Entries resolving to the same station fail validation."""
+        mock_get_metadata.return_value = pd.DataFrame(
+            {"network_id": ["ASOSAWOS"], "station_id": ["ASOSAWOS_72483023225"]}
+        )
+        mock_get_legacy_metadata.return_value = pd.DataFrame(
+            {
+                "ID": ["KSAC"],
+                "station": ["Sacramento (KSAC)"],
+                "station id": [72483023225],
+            }
+        )
+
+        with pytest.warns(UserWarning, match="listed only once") as record:
+            result = _validate_stations(stations)
+        assert result is False
+        assert expected in str(record[0].message)
+
+    @patch(
+        "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._get_airport_code_lookup_table"
+    )
+    @patch(
+        "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._get_station_metadata"
+    )
     def test_valid_stations_skip_legacy_lookup(
         self, mock_get_metadata, mock_get_legacy_metadata
     ):

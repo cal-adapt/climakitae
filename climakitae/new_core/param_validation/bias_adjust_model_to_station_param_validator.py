@@ -327,6 +327,24 @@ def _validate_stations(stations: Any, query: Dict[str, Any] | None = None) -> bo
     else:
         resolved_stations = stations
 
+    # Each station once: entries resolving to the same station (e.g. "KSAC"
+    # and its HDP id) would be loaded only once
+    first_entry = {}
+    duplicates = []
+    for entered, resolved in zip(stations, resolved_stations):
+        if resolved in first_entry:
+            duplicates.append(
+                f"'{entered}' (same station as '{first_entry[resolved]}')"
+            )
+        else:
+            first_entry[resolved] = entered
+    if duplicates:
+        logger.warning(
+            f"Each station can be listed only once; remove the duplicate "
+            f"station(s): {', '.join(duplicates)}."
+        )
+        return False
+
     try:
         _, network_ids = resolve_hdp_stations(resolved_stations, hdp_df)
     except ValueError as e:
