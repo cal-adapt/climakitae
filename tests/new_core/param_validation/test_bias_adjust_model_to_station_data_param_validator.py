@@ -188,6 +188,51 @@ class TestValidateBiasAdjustStationDataParam:
         assert result is False
         mock_validate_stations.assert_not_called()
 
+    @pytest.mark.parametrize(
+        "extra,expected",
+        [
+            ({"nquantile": 30}, "'nquantile' (did you mean 'nquantiles'?)"),
+            ({"historical_slice": (1991, 2020)}, "'historical_slice'"),
+            ({"windw": 60, "knd": "*"}, "'knd' (did you mean 'kind'?), 'windw'"),
+        ],
+        ids=["typo", "retired_name", "several_unknown"],
+    )
+    @patch(
+        "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._validate_stations"
+    )
+    def test_unknown_parameters_rejected(
+        self, mock_validate_stations, valid_query, extra, expected
+    ):
+        """Keys the processor doesn't read fail validation, naming each one,
+        before any station lookup."""
+        value = {"stations": ["ASOSAWOS_72483023225"], **extra}
+        with pytest.warns(UserWarning) as record:
+            result = validate_bias_adjustment_station_data_param(
+                value, query=valid_query
+            )
+        assert result is False
+        message = " ".join(str(w.message) for w in record)
+        assert "Unknown parameter(s) for bias_adjust_model_to_station" in message
+        assert expected in message
+        mock_validate_stations.assert_not_called()
+
+    def test_unknown_parameter_without_close_match(self, valid_query):
+        """A key resembling no valid parameter gets no suggestion, but the
+        message still lists the valid parameters."""
+        value = {"stations": ["ASOSAWOS_72483023225"], "zzz": 1}
+        with pytest.warns(UserWarning) as record:
+            result = validate_bias_adjustment_station_data_param(
+                value, query=valid_query
+            )
+        assert result is False
+        message = " ".join(str(w.message) for w in record)
+        assert "'zzz'" in message
+        assert "did you mean" not in message
+        assert (
+            "Valid parameters: group, kind, nquantiles, reference_slice, "
+            "stations, window" in message
+        )
+
 
 class TestValidateStations:
     """Test class for _validate_stations function."""

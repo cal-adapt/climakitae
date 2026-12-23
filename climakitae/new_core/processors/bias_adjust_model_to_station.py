@@ -126,6 +126,11 @@ _QDM_LOG_REFERENCE = (
 
 _REQUIRED_TRAINING_YEARS = 30
 
+# Every parameter __init__ reads. The validator rejects anything else.
+_VALID_PARAMETERS = frozenset(
+    {"stations", "reference_slice", "window", "nquantiles", "group", "kind"}
+)
+
 
 @register_processor("bias_adjust_model_to_station", priority=60)
 class BiasAdjustModelToStation(DataProcessor):
@@ -242,7 +247,7 @@ class BiasAdjustModelToStation(DataProcessor):
         # Extract configuration parameters with defaults
         self.stations = value.get("stations", [])
         self.reference_slice = value.get("reference_slice", (1981, 2010))
-        self.window = value.get("window", 90)
+        self.window = value.get("window", 2160)
         self.nquantiles = value.get("nquantiles", 20)
         self.group = value.get("group", "time.dayofyear")
         self.kind = value.get("kind", "+")

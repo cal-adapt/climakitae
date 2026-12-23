@@ -52,7 +52,11 @@ from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.param_validation.abc_param_validation import (
     register_processor_validator,
 )
+from climakitae.new_core.param_validation.param_validation_tools import (
+    _get_closest_options,
+)
 from climakitae.new_core.processors.bias_adjust_model_to_station import (
+    _VALID_PARAMETERS,
     _VARIABLE_ID_TO_HDP_VARIABLE,
 )
 from climakitae.new_core.processors.processor_utils import (
@@ -115,6 +119,7 @@ def validate_bias_adjustment_station_data_param(
       must provide the requested variable)
     - Reference slice (optional; must span exactly 30 years if provided)
     - QDM parameters (window, nquantiles, group, kind)
+    - No unknown parameters (any other key fails validation)
     - Variable compatibility (currently only temperature variables supported)
 
     Parameters
@@ -175,6 +180,22 @@ def validate_bias_adjustment_station_data_param(
             f"Example: {{'stations': ['Sacramento (KSAC)']}}"
         )
         logger.warning(msg)
+        return False
+
+    # Reject unknown keys: the processor would silently ignore them and use
+    # its defaults instead
+    unknown = sorted(set(value) - _VALID_PARAMETERS)
+    if unknown:
+        problems = []
+        for key in unknown:
+            closest = _get_closest_options(key, sorted(_VALID_PARAMETERS))
+            hint = f" (did you mean '{closest[0]}'?)" if closest else ""
+            problems.append(f"'{key}'{hint}")
+        logger.warning(
+            f"Unknown parameter(s) for bias_adjust_model_to_station: "
+            f"{', '.join(problems)}. Valid parameters: "
+            f"{', '.join(sorted(_VALID_PARAMETERS))}."
+        )
         return False
 
     # Check if query is provided early - needed for cross-validation

@@ -22,6 +22,30 @@ data = (cd
 # Data now bias-adjusted to observations
 ```
 
+## Choosing the Training Period
+
+`reference_slice` sets the years used to train the bias adjustment. It must span exactly 30 years, and defaults to `(1981, 2010)`.
+
+WRF historical runs end in 2014. For a window that runs past 2014, such as 1991–2020, add `ssp370` to `experiment_id` so the model data covers the whole window:
+
+```python
+data = (cd
+    .activity_id("WRF")
+    .institution_id("UCLA")
+    .experiment_id(["historical", "ssp370"])  # historical through 2014, ssp370 after
+    .variable_id("t2")
+    .table_id("1hr")
+    .processes({
+        "bias_adjust_model_to_station": {
+            "stations": ["KSAC", "KSFO"],
+            "reference_slice": (1991, 2020),
+        }
+    })
+    .get())
+```
+
+Every station needs 30 years of data overlapping the model within `reference_slice`. If any station falls short, the query stops with an error that names each short station and how many overlapping years it has. For example, querying only `historical` with `reference_slice=(1991, 2020)` gives about 24 years, so the query stops.
+
 ## Available Weather Stations
 
 ```python
@@ -43,7 +67,7 @@ data = (cd
 
 ## How Bias Adjustment Works
 
-- **Training**: Uses each station's actual historical observational overlap with the model's historical period (coverage varies per HDP station)
+- **Training**: Uses the 30-year `reference_slice` window (default 1981–2010), which must hold 30 years of overlapping station and model data for every station
 - **Method**: Quantile delta mapping (preserves model trends while matching observations)
 - **Result**: WRF temperature distribution matches local observations
 - **Benefit**: Reduces systematic bias for climate projections

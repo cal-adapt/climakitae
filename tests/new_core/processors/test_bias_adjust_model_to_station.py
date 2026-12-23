@@ -6,6 +6,8 @@ processor that performs bias adjustment of climate model data to weather station
 locations using Quantile Delta Mapping (QDM).
 """
 
+import inspect
+import re
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -14,6 +16,7 @@ import pytest
 import xarray as xr
 
 from climakitae.new_core.processors.bias_adjust_model_to_station import (
+    _VALID_PARAMETERS,
     BiasAdjustModelToStation,
 )
 
@@ -57,6 +60,14 @@ class TestBiasCorrectStationDataInit:
         """A reference_slice spanning exactly 30 years is accepted."""
         proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (1985, 2014)})
         assert proc.reference_slice == (1985, 2014)
+
+    def test_valid_parameters_match_keys_read_by_init(self):
+        """_VALID_PARAMETERS (what the validator allows) must be exactly the
+        keys __init__ reads, so a new parameter can't be added to one
+        without the other."""
+        source = inspect.getsource(self.ProcClass.__init__)
+        keys_read = set(re.findall(r'value\.get\("([a-z_]+)"', source))
+        assert keys_read == _VALID_PARAMETERS
 
 
 class TestPreprocessHDP:
