@@ -571,6 +571,32 @@ class TestXMYClass:
         ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
 
     @pytest.mark.integration
+    def test_fetch_raw_variable_with_gwl_excludes_leap_days(self):
+        """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
+        # Example span containing leap years (2020 and 2024) and non-leap years
+        lat = 33.56
+        lon = -117.81
+        warming_level = 2.0
+        q = 0.9
+        xmy = persistence_XMY(
+            q=q,
+            warming_level=warming_level,
+            latitude=lat,
+            longitude=lon,
+        )
+        result = xmy._fetch_raw_variable("t2", table_id="1hr")
+
+        assert "time" in result.coords, "Returned object must have a 'time' coordinate."
+
+        months = result.time.dt.month.values
+        days = result.time.dt.day.values
+        leap_day_mask = (months == 2) & (days == 29)
+
+        assert not np.any(
+            leap_day_mask
+        ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
+
+    @pytest.mark.integration
     def test_fetch_raw_variable_contains_all_non_leap_hourly_timestamps(self):
         """Ensure every non-leap hour in the year range is present (365 * 24 per year)."""
         lat = 33.56
