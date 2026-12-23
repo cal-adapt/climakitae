@@ -10,6 +10,8 @@ import inspect
 import re
 from unittest.mock import MagicMock, patch
 
+import dask
+import dask.array
 import numpy as np
 import pandas as pd
 import pytest
@@ -821,6 +823,63 @@ class TestBiasCorrectStationDataBiasAdjustment:
         gr_da.attrs["units"] = "K"
 
         with pytest.raises(ValueError, match="model data has no timesteps"):
+            proc._bias_adjust_model_data(obs_da, gr_da)
+
+    @pytest.mark.advanced
+    def test_short_station_fails_without_reading_model_data(self):
+        """A station short of 30 years must fail from the station data alone,
+        without loading the (large) model data. The model values here raise
+        if anything computes them."""
+        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (1981, 2010)})
+
+        obs_times = pd.date_range("1991-01-01", "2010-12-31", freq="D")
+        obs_da = xr.DataArray(
+            np.random.rand(len(obs_times)), dims=("time",), coords={"time": obs_times}
+        )
+        obs_da.name = "obs"
+        obs_da.attrs["units"] = "K"
+
+        def model_values_must_not_be_read():
+            raise AssertionError("model data was read by the stage-1 check")
+
+        gr_times = pd.date_range("1981-01-01", "2010-12-31", freq="D")
+        lazy_values = dask.array.from_delayed(
+            dask.delayed(model_values_must_not_be_read)(),
+            shape=(len(gr_times),),
+            dtype=float,
+        )
+        gr_da = xr.DataArray(lazy_values, dims=("time",), coords={"time": gr_times})
+        gr_da.name = "tas"
+        gr_da.attrs["units"] = "K"
+
+        with pytest.raises(ValueError, match="20 overlapping year"):
+            proc._bias_adjust_model_data(obs_da, gr_da)
+
+    @pytest.mark.advanced
+    def test_short_simulation_fails_even_when_station_is_complete(self):
+        """Simulations share one time axis (concatenated with an outer join),
+        so a simulation covering fewer years is NaN-padded rather than missing
+        timestamps. The station check passes; the model check must catch it."""
+        proc = self.ProcClass({"stations": ["KSAC"], "reference_slice": (1981, 2010)})
+
+        times = pd.date_range("1981-01-01", "2010-12-31", freq="D")
+        obs_da = xr.DataArray(
+            np.random.rand(len(times)), dims=("time",), coords={"time": times}
+        )
+        obs_da.name = "obs"
+        obs_da.attrs["units"] = "K"
+
+        full_sim = np.random.rand(len(times))
+        short_sim = np.where(times.year <= 2000, np.random.rand(len(times)), np.nan)
+        gr_da = xr.DataArray(
+            np.stack([full_sim, short_sim]),
+            dims=("sim", "time"),
+            coords={"sim": ["sim1", "sim2"], "time": times},
+        )
+        gr_da.name = "tas"
+        gr_da.attrs["units"] = "K"
+
+        with pytest.raises(ValueError, match="20 overlapping year"):
             proc._bias_adjust_model_data(obs_da, gr_da)
 
 

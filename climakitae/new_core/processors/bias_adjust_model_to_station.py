@@ -610,21 +610,12 @@ class BiasAdjustModelToStation(DataProcessor):
                 + f"; {_REQUIRED_TRAINING_YEARS} years are required. {remedy}"
             )
 
-        # Count, per station (and per simulation), the years in which both
-        # the station and the model have real (non-NaN) data. Counting years
-        # on the time coordinate alone isn't enough: stacked stations share
-        # a NaN-padded union time axis.
-        valid_overlap = obs_da.notnull() & gridded_da_historical.notnull()
-        years_with_overlap = (
-            valid_overlap.groupby("time.year").any(dim="time").sum(dim="year").compute()
-        )
-        if "sim" in years_with_overlap.dims:
-            # Keep each station's lowest count across simulations, so the
-            # error lists one entry per station rather than per (station, sim)
-            years_with_overlap = years_with_overlap.min("sim")
-
-        short = years_with_overlap < _REQUIRED_TRAINING_YEARS
-        if short.any():
+        def _raise_if_short(years_with_overlap: xr.DataArray) -> None:
+            """Raise if any station has fewer than the required years, naming
+            only the short stations."""
+            short = years_with_overlap < _REQUIRED_TRAINING_YEARS
+            if not short.any():
+                return
             if "station" in years_with_overlap.dims:
                 short_counts = years_with_overlap.where(short, drop=True)
                 detail = ", ".join(
@@ -642,6 +633,35 @@ class BiasAdjustModelToStation(DataProcessor):
                 f"{model_desc}, which overlaps the station data for fewer "
                 f"than the {_REQUIRED_TRAINING_YEARS} years required. {remedy}"
             )
+
+        # Count years in which the station has real (non-NaN) data, rather
+        # than years on the time coordinate: stacked stations share a
+        # NaN-padded union time axis.
+        #
+        # Stage 1 (fast): station data only. After the align above, obs_da
+        # only holds timestamps the model also has, so this catches short
+        # stations and a model run ending early without reading model data.
+        _raise_if_short(
+            obs_da.notnull()
+            .groupby("time.year")
+            .any(dim="time")
+            .sum(dim="year")
+            .compute()
+        )
+
+        # Stage 2 (thorough): reached only when every station passed. Also
+        # catches a simulation NaN-padded on the shared time axis (sims are
+        # concatenated with an outer join). Reads the model data, which QDM
+        # training reads next anyway.
+        valid_overlap = obs_da.notnull() & gridded_da_historical.notnull()
+        years_with_overlap = (
+            valid_overlap.groupby("time.year").any(dim="time").sum(dim="year").compute()
+        )
+        if "sim" in years_with_overlap.dims:
+            # Keep each station's lowest count across simulations, so the
+            # error lists one entry per station rather than per (station, sim)
+            years_with_overlap = years_with_overlap.min("sim")
+        _raise_if_short(years_with_overlap)
 
         logger.debug(
             "Final obs period shape: %s",
