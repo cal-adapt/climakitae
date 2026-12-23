@@ -8,6 +8,7 @@ coordinate-based, and point-based clipping.
 
 from unittest.mock import MagicMock, patch
 
+import dask
 import dask.array as da
 import geopandas as gpd
 import numpy as np
@@ -20,6 +21,7 @@ from shapely.geometry import box
 from climakitae.core.constants import _NEW_ATTRS_KEY, UNSET
 from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.processors.clip import Clip
+from climakitae.new_core.processors.concatenate import Concat
 
 
 class TestClipInit:
@@ -2605,6 +2607,201 @@ class TestClipDictToPointSharedSelection:
         assert float(result["a"]["lat"]) == 34.0
         assert float(result["b"]["lat"]) == 35.0
         assert float(result["b"]["lon"]) == -119.0
+
+    def test_no_data_near_point_searches_once_and_raises(self, caplog):
+        """A point with no nearby data is searched once per grid, then raises."""
+        datasets = {
+            f"sim{i}": self._dataset(np.full((2, 3, 3), np.nan)) for i in range(4)
+        }
+
+        with (
+            patch.object(
+                Clip, "_find_point_cells", wraps=Clip._find_point_cells
+            ) as find_spy,
+            patch.object(
+                Clip, "_clip_data_to_point", wraps=Clip._clip_data_to_point
+            ) as fallback_spy,
+            caplog.at_level("WARNING", logger="climakitae.new_core.processors.clip"),
+            pytest.raises(ValueError, match="No data found at or near point"),
+        ):
+            Clip((35.0, -119.0)).execute(datasets, {})
+
+        assert find_spy.call_count == 1
+        fallback_spy.assert_not_called()
+        no_data_warnings = [
+            r for r in caplog.records if "No valid gridcells found" in r.getMessage()
+        ]
+        assert len(no_data_warnings) == 1
+
+    def test_no_data_on_one_grid_drops_those_keys(self, caplog):
+        """Drop the keys on the grid without data and keep the others."""
+        nan_a = self._dataset(np.full((2, 3, 3), np.nan))
+        nan_b = self._dataset(np.full((2, 3, 3), np.nan))
+        other_grid = self._dataset(
+            np.ones((2, 3, 3)), lat=(10.0, 35.0, 60.0), lon=(-150.0, -119.0, -90.0)
+        )
+
+        with (
+            patch.object(
+                Clip, "_find_point_cells", wraps=Clip._find_point_cells
+            ) as find_spy,
+            caplog.at_level("WARNING", logger="climakitae.new_core.processors.clip"),
+        ):
+            result = Clip((35.0, -119.0)).execute(
+                {"a": nan_a, "b": nan_b, "c": other_grid}, {}
+            )
+
+        assert list(result) == ["c"]
+        np.testing.assert_allclose(result["c"]["tas"].values, [1.0, 1.0])
+        # One search for the all-NaN grid and one for the other grid.
+        assert find_spy.call_count == 2
+        dropped = [
+            r.getMessage() for r in caplog.records if "dropping them" in r.getMessage()
+        ]
+        assert dropped == [
+            "Clipping produced no data for 2 of 3 datasets; dropping them: a, b"
+        ]
+
+    def test_failed_cell_lookup_falls_back_to_single_point_clip(self):
+        """Use the original single-point method if the cell lookup fails."""
+        dataset = self._dataset(np.ones((2, 3, 3)))
+
+        with (
+            patch.object(Clip, "_find_point_cells", return_value=None),
+            patch.object(
+                Clip, "_clip_data_to_point", wraps=Clip._clip_data_to_point
+            ) as fallback_spy,
+        ):
+            result = Clip((35.0, -119.0)).execute({"a": dataset}, {})
+
+        fallback_spy.assert_called_once()
+        np.testing.assert_allclose(result["a"]["tas"].values, [1.0, 1.0])
+
+    def test_no_data_search_reads_window_once(self):
+        """An all-NaN search computes twice at most: one sample, one window."""
+        values = da.full((2, 3, 3), np.nan, chunks=(1, 3, 3))
+        dataset = xr.Dataset(
+            {"tas": (("time", "lat", "lon"), values)},
+            coords={
+                "time": [0, 1],
+                "lat": [34.0, 35.0, 36.0],
+                "lon": [-120.0, -119.0, -118.0],
+            },
+        )
+        computes = []
+
+        def counting_scheduler(dsk, keys, **kwargs):
+            computes.append(1)
+            return dask.get(dsk, keys, **kwargs)
+
+        with (
+            dask.config.set(scheduler=counting_scheduler),
+            pytest.raises(ValueError, match="No data found at or near point"),
+        ):
+            Clip((35.0, -119.0)).execute({"a": dataset, "b": dataset.copy()}, {})
+
+        assert 0 < len(computes) <= 2
+
+    def test_nan_corner_cell_averages_valid_neighbors_inside_grid(self):
+        """At a grid corner, the window is clipped and indices map correctly."""
+        values = np.full((2, 3, 3), np.nan)
+        values[:, 0, 1] = [1.0, 2.0]
+        values[:, 1, 1] = [3.0, 4.0]
+        values[:, 2, 2] = [100.0, 100.0]  # outside the corner's window
+
+        result = Clip((34.0, -120.0)).execute({"a": self._dataset(values)}, {})
+
+        np.testing.assert_allclose(result["a"]["tas"].values, [2.0, 3.0])
+
+
+@pytest.mark.integration
+class TestClipThenConcatIntegration:
+    """Run clip and then concat, as the pipeline does, on synthetic data.
+
+    Clip runs before concat (#829), so whatever clip returns for a dict must be
+    something concat can handle.
+    """
+
+    LAT = (34.0, 35.0, 36.0)
+    LON = (-120.0, -119.0, -118.0)
+
+    @classmethod
+    def _sim(cls, values, experiment, lat=LAT, lon=LON):
+        """One simulation: tasmax with a member and two yearly time steps."""
+        years = ["2010-01-01", "2011-01-01"]
+        if experiment != "historical":
+            years = ["2012-01-01", "2013-01-01"]
+        return xr.Dataset(
+            {
+                "tasmax": (
+                    ("member_id", "time", "lat", "lon"),
+                    np.asarray(values, dtype=float).reshape(1, 2, 3, 3),
+                )
+            },
+            coords={
+                "member_id": ["r1i1p1f1"],
+                "time": pd.to_datetime(years),
+                "lat": list(lat),
+                "lon": list(lon),
+            },
+            attrs={
+                "intake_esm_attrs:activity_id": "LOCA2",
+                "intake_esm_attrs:institution_id": "UCSD",
+                "intake_esm_attrs:source_id": "MODEL",
+                "intake_esm_attrs:experiment_id": experiment,
+            },
+        )
+
+    @staticmethod
+    def _clip_then_concat(point, data):
+        context = {"_catalog_key": "cadcat"}
+        clipped = Clip(point).execute(data, context)
+        return Concat("time").execute(clipped, context)
+
+    def test_point_with_data_concatenates(self):
+        """A point with data clips every simulation and concatenates them."""
+        data = {
+            "LOCA2.UCSD.MODEL.historical.day.d03": self._sim(np.ones(18), "historical"),
+            "LOCA2.UCSD.MODEL.ssp245.day.d03": self._sim(np.full(18, 2.0), "ssp245"),
+        }
+
+        result = self._clip_then_concat((35.0, -119.0), data)
+
+        assert result.sizes["sim"] == 1
+        np.testing.assert_allclose(result["tasmax"].values.ravel(), [1, 1, 2, 2])
+
+    def test_point_without_data_raises_clear_error_before_concat(self):
+        """No data near the point raises from clip, not AttributeError from concat."""
+        data = {
+            "LOCA2.UCSD.MODEL.historical.day.d03": self._sim(
+                np.full(18, np.nan), "historical"
+            ),
+            "LOCA2.UCSD.MODEL.ssp245.day.d03": self._sim(np.full(18, np.nan), "ssp245"),
+        }
+
+        with pytest.raises(ValueError, match="No data found at or near point"):
+            self._clip_then_concat((35.0, -119.0), data)
+
+    def test_simulations_without_data_are_dropped_before_concat(self):
+        """Simulations with no data at the point are dropped; the rest concatenate."""
+        other_lat, other_lon = (10.0, 35.0, 60.0), (-150.0, -119.0, -90.0)
+        data = {
+            "LOCA2.UCSD.MODEL.historical.day.d03": self._sim(np.ones(18), "historical"),
+            "LOCA2.UCSD.MODEL.ssp245.day.d03": self._sim(np.full(18, 2.0), "ssp245"),
+            # A second model on another grid with no data near the point.
+            "LOCA2.UCSD.OTHER.historical.day.d03": self._sim(
+                np.full(18, np.nan), "historical", other_lat, other_lon
+            ),
+            "LOCA2.UCSD.OTHER.ssp245.day.d03": self._sim(
+                np.full(18, np.nan), "ssp245", other_lat, other_lon
+            ),
+        }
+
+        result = self._clip_then_concat((35.0, -119.0), data)
+
+        assert result.sizes["sim"] == 1
+        assert result.sim.item() == "loca2_ucsd_model_ssp245_r1i1p1f1"
+        np.testing.assert_allclose(result["tasmax"].values.ravel(), [1, 1, 2, 2])
 
 
 class TestClipDataToPointNaNSearchExpansion:
