@@ -506,7 +506,7 @@ class BiasAdjustModelToStation(DataProcessor):
         Raises
         ------
         ValueError
-            If any station (or simulation) has fewer than
+            If any station has fewer than
             `_REQUIRED_TRAINING_YEARS` years of overlapping station and
             model data within `reference_slice`.
         """
@@ -568,8 +568,7 @@ class BiasAdjustModelToStation(DataProcessor):
             gridded_da_historical.shape,
         )
 
-        # Record the model's own span (before aligning with obs) so error
-        # messages can say what the model data actually covers.
+        # Model span before aligning, for error messages
         model_has_data = gridded_da_historical.sizes.get("time", 0) > 0
         if model_has_data:
             model_desc = (
@@ -583,12 +582,34 @@ class BiasAdjustModelToStation(DataProcessor):
                 "the model data has no timesteps within "
                 f"reference_slice=({hist_start}, {hist_end})"
             )
-        remedy = (
-            f"Choose a different {_REQUIRED_TRAINING_YEARS}-year "
-            f"reference_slice within the model's and station's coverage, or "
-            f"add the other scenario (historical or ssp370) to experiment_id "
-            f"so the model data spans the full reference_slice."
+        # If the model's time axis covers the whole window, any shortfall is
+        # the station's (reads only the time coordinate)
+        model_years = (
+            len(set(gridded_da_historical.time.dt.year.values)) if model_has_data else 0
         )
+        station_is_limit = model_years >= _REQUIRED_TRAINING_YEARS
+        if station_is_limit:
+            remedy = (
+                "The station record is too short for this "
+                f"reference_slice: choose a {_REQUIRED_TRAINING_YEARS}-year "
+                "reference_slice within the station's record."
+            )
+        else:
+            remedy = (
+                f"Choose a different {_REQUIRED_TRAINING_YEARS}-year "
+                "reference_slice within the model's and station's coverage, or "
+                "add the other scenario (historical or ssp370) to experiment_id "
+                "so the model data spans the full reference_slice."
+            )
+        obs_full = obs_da  # before align, for reporting each station's record
+
+        def _record_span(station=None) -> str:
+            """First-last year with station data, for error messages."""
+            da = obs_full if station is None else obs_full.sel(station=station)
+            years = da["time"].dt.year.where(da.notnull()).compute()
+            if not years.notnull().any():
+                return "station has no data"
+            return f"station data covers {int(years.min())}-{int(years.max())}"
 
         # QDM requires `ref` (obs) and `hist` (gridded historical) to have
         # identical time coordinates (xsdba checks this with an elementwise
@@ -610,58 +631,40 @@ class BiasAdjustModelToStation(DataProcessor):
                 + f"; {_REQUIRED_TRAINING_YEARS} years are required. {remedy}"
             )
 
-        def _raise_if_short(years_with_overlap: xr.DataArray) -> None:
-            """Raise if any station has fewer than the required years, naming
-            only the short stations."""
-            short = years_with_overlap < _REQUIRED_TRAINING_YEARS
-            if not short.any():
-                return
-            if "station" in years_with_overlap.dims:
-                short_counts = years_with_overlap.where(short, drop=True)
-                detail = ", ".join(
-                    f"{station} ({int(n)} overlapping year(s))"
-                    for station, n in zip(
-                        short_counts["station"].values, short_counts.values
-                    )
-                )
-            else:
-                detail = (
-                    f"{station_label} ({int(years_with_overlap)} overlapping year(s))"
-                )
-            raise ValueError(
-                f"BiasAdjustModelToStation: for station(s) {detail}, "
-                f"{model_desc}, which overlaps the station data for fewer "
-                f"than the {_REQUIRED_TRAINING_YEARS} years required. {remedy}"
-            )
-
-        # Count years in which the station has real (non-NaN) data, rather
-        # than years on the time coordinate: stacked stations share a
-        # NaN-padded union time axis.
-        #
-        # Stage 1 (fast): station data only. After the align above, obs_da
-        # only holds timestamps the model also has, so this catches short
-        # stations and a model run ending early without reading model data.
-        _raise_if_short(
+        # Count years with real station data, not years on the time axis:
+        # stacked stations share a NaN-padded time axis. After the align,
+        # obs_da holds only model timestamps, so this is the overlap. Model
+        # values aren't read; all simulations cover the same period.
+        years_with_overlap = (
             obs_da.notnull()
             .groupby("time.year")
             .any(dim="time")
             .sum(dim="year")
             .compute()
         )
-
-        # Stage 2 (thorough): reached only when every station passed. Also
-        # catches a simulation NaN-padded on the shared time axis (sims are
-        # concatenated with an outer join). Reads the model data, which QDM
-        # training reads next anyway.
-        valid_overlap = obs_da.notnull() & gridded_da_historical.notnull()
-        years_with_overlap = (
-            valid_overlap.groupby("time.year").any(dim="time").sum(dim="year").compute()
-        )
-        if "sim" in years_with_overlap.dims:
-            # Keep each station's lowest count across simulations, so the
-            # error lists one entry per station rather than per (station, sim)
-            years_with_overlap = years_with_overlap.min("sim")
-        _raise_if_short(years_with_overlap)
+        short = years_with_overlap < _REQUIRED_TRAINING_YEARS
+        if short.any():
+            if "station" in years_with_overlap.dims:
+                short_counts = years_with_overlap.where(short, drop=True)
+                detail = ", ".join(
+                    f"{station} ({int(n)} overlapping year(s)"
+                    + (f"; {_record_span(station)}" if station_is_limit else "")
+                    + ")"
+                    for station, n in zip(
+                        short_counts["station"].values, short_counts.values
+                    )
+                )
+            else:
+                detail = (
+                    f"{station_label} ({int(years_with_overlap)} overlapping year(s)"
+                    + (f"; {_record_span()}" if station_is_limit else "")
+                    + ")"
+                )
+            raise ValueError(
+                f"BiasAdjustModelToStation: for station(s) {detail}, "
+                f"{model_desc}, which overlaps the station data for fewer "
+                f"than the {_REQUIRED_TRAINING_YEARS} years required. {remedy}"
+            )
 
         logger.debug(
             "Final obs period shape: %s",

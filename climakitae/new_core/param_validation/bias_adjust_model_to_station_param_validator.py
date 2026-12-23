@@ -182,8 +182,7 @@ def validate_bias_adjustment_station_data_param(
         logger.warning(msg)
         return False
 
-    # Reject unknown keys: the processor would silently ignore them and use
-    # its defaults instead
+    # Unknown keys would otherwise be silently ignored
     unknown = sorted(set(value) - _VALID_PARAMETERS)
     if unknown:
         problems = []

@@ -203,8 +203,7 @@ class TestValidateBiasAdjustStationDataParam:
     def test_unknown_parameters_rejected(
         self, mock_validate_stations, valid_query, extra, expected
     ):
-        """Keys the processor doesn't read fail validation, naming each one,
-        before any station lookup."""
+        """Unknown keys fail before any station lookup, each one named."""
         value = {"stations": ["ASOSAWOS_72483023225"], **extra}
         with pytest.warns(UserWarning) as record:
             result = validate_bias_adjustment_station_data_param(
@@ -217,8 +216,7 @@ class TestValidateBiasAdjustStationDataParam:
         mock_validate_stations.assert_not_called()
 
     def test_unknown_parameter_without_close_match(self, valid_query):
-        """A key resembling no valid parameter gets no suggestion, but the
-        message still lists the valid parameters."""
+        """No suggestion without a close match; valid parameters listed."""
         value = {"stations": ["ASOSAWOS_72483023225"], "zzz": 1}
         with pytest.warns(UserWarning) as record:
             result = validate_bias_adjustment_station_data_param(
@@ -449,9 +447,7 @@ class TestValidateReferenceSlice:
     @pytest.mark.parametrize(
         "reference_slice",
         [
-            # No fixed HadISD-derived bound applies to HDP: coverage varies
-            # per station and is validated at runtime against the actual
-            # data.
+            # No fixed bounds; coverage is checked at runtime
             (1981, 2010),  # matches the processor's own default
             (1950, 1979),
             (2015, 2044),
