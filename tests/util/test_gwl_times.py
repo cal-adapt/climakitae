@@ -90,8 +90,10 @@ gwl_timeidx_files = [
 ]
 
 
-@pytest.mark.parametrize("name, timeidx_file, _gwl_times", gwl_timeidx_files)
-def test_timeidx_chronological(name, timeidx_file, _gwl_times):
+@pytest.mark.parametrize(
+    "name, timeidx_file", [(name, file) for name, file, _ in gwl_timeidx_files]
+)
+def test_timeidx_chronological(name, timeidx_file):
     """
     Test that the time column is zero-padded (YYYY-MM), unique, and chronological.
 
