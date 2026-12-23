@@ -8,7 +8,7 @@ Data Platform) weather station catalog.
 The processor performs the following operations:
 1. Loads HDP weather station observations from the HDP intake-esm catalog
 2. Finds the closest gridcell in the climate model data to each station
-3. Applies quantile delta mapping bias adjustment using historical overlap period
+3. Applies quantile delta mapping bias adjustment trained on `reference_slice`
 4. Returns bias-adjusted data at station locations with station metadata
 
 Classes
@@ -140,14 +140,14 @@ class BiasAdjustModelToStation(DataProcessor):
     gridded climate model data using historical observations from HDP (Historical
     Data Platform) weather stations. The method corrects for systematic biases in
     climate model output by aligning the statistical distribution of model data
-    to observed data during a historical training period, then applying these
+    to observed data during a 30-year training period, then applying these
     adjustment factors to future projections.
 
     The processor handles:
     - Loading HDP station observations from the HDP intake-esm catalog
     - Preprocessing station data (unit validation, calendar conversions)
     - Finding closest gridcells to station locations
-    - Training QDM bias adjustment on the historical overlap period
+    - Training QDM bias adjustment on the 30-year `reference_slice`
     - Applying corrections to user-specified time period
     - Preserving station metadata in output
 
@@ -1172,7 +1172,7 @@ class BiasAdjustModelToStation(DataProcessor):
             f"Station bias adjustment applied using Quantile Delta Mapping (QDM). "
             f"Stations: {station_list}. "
             f"Reference period: {self.reference_slice[0]}-{self.reference_slice[1]}. "
-            f"QDM parameters: window={self.window} days, "
+            f"QDM parameters: window={self.window} hours, "
             f"nquantiles={self.nquantiles}, group='{self.group}', kind='{self.kind}'. "
             f"Observational data from HDP weather stations."
         )

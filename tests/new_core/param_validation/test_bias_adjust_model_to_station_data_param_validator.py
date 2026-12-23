@@ -96,7 +96,7 @@ class TestValidateBiasAdjustStationDataParam:
         value = {
             "stations": ["ASOSAWOS_72483023225"],
             "reference_slice": (1981, 2010),
-            "window": 90,
+            "window": 2160,
             "nquantiles": 20,
             "group": "time.dayofyear",
             "kind": "+",

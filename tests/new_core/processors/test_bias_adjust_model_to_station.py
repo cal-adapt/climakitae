@@ -432,8 +432,7 @@ class TestBiasCorrectStationDataBiasAdjustment:
         obs_da.name = "obs"
         obs_da.attrs["units"] = "K"
 
-        # Create gridded data spanning historical + future (1980-2014)
-        # This matches the typical historical training period used in the processor
+        # Gridded data covering the default reference_slice=(1981, 2010)
         gr_times = pd.date_range("1980-01-01", "2014-12-31", freq="D")
 
         # Generate gridded data with similar pattern but slightly warmer (bias)

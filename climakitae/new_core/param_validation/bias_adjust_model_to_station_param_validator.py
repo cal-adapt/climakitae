@@ -127,7 +127,7 @@ def validate_bias_adjustment_station_data_param(
     value : Any
         Dictionary containing station bias adjustment parameters. Expected keys:
         - stations: list[str] - Station names or codes (REQUIRED)
-        - reference_slice: tuple[int, int], optional - Historical training period (default: (1981, 2010))
+        - reference_slice: tuple[int, int], optional - 30-year training period (default: (1981, 2010))
         - window: int, optional - Seasonal grouping window (default: 2160)
         - nquantiles: int, optional - Number of quantiles (default: 20)
         - group: str, optional - Temporal grouping (default: "time.dayofyear")
