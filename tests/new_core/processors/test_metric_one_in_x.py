@@ -918,6 +918,9 @@ class TestMetricCalcHelperMethods:
         assert "groupby" in result.attrs
         assert "fitted_distr" in result.attrs
         assert result.attrs["fitted_distr"] == "gev"
+        assert result.coords["one_in_x"].attrs["long_name"] == "return period"
+        assert "return period" in result.coords["one_in_x"].attrs["description"]
+        assert result.coords["one_in_x"].attrs["units"] == "year"
 
     def test_create_result_dataset_without_pvalues(self):
         """Test _create_one_in_x_result_dataset without p-values."""
@@ -1021,6 +1024,56 @@ class TestMetricCalcHelperMethods:
         assert np.isinf(result.return_probabilities.sel(one_in_x=50))
         assert np.isinf(result.conf_int_prob_upper_limit.sel(one_in_x=10))
         assert np.isnan(result.conf_int_prob_lower_limit.sel(one_in_x=50))
+        assert result.coords["one_in_x"].attrs["long_name"] == "return value"
+        assert "return period" in result.coords["one_in_x"].attrs["description"]
+        assert "units" not in result.coords["one_in_x"].attrs
+
+    def test_create_result_dataset_return_value_units_omitted(self):
+        """Return-value coordinates are thresholds, so year units are not applied."""
+        processor = MetricCalc(
+            {
+                "one_in_x": {
+                    "return_values": [10, 50],
+                    "distribution": "gumbel",
+                    "event_duration": (1, "day"),
+                    "goodness_of_fit_test": False,
+                    "alpha": 0.05,
+                    "bootstrap_runs": 1,
+                }
+            }
+        )
+
+        ret_vals = xr.DataArray(
+            np.array([[1.0, 0.5]]),
+            dims=["sim", "one_in_x"],
+            coords={"sim": ["sim_0"], "one_in_x": [10, 50]},
+        )
+        ci_lower = xr.DataArray(
+            np.array([[0.8, 0.4]]),
+            dims=["sim", "one_in_x"],
+            coords={"sim": ["sim_0"], "one_in_x": [10, 50]},
+        )
+        ci_upper = xr.DataArray(
+            np.array([[1.2, 0.6]]),
+            dims=["sim", "one_in_x"],
+            coords={"sim": ["sim_0"], "one_in_x": [10, 50]},
+        )
+        data_array = xr.DataArray(
+            np.random.rand(100, 1),
+            dims=["time", "sim"],
+            coords={
+                "time": pd.date_range("2000-01-01", periods=100),
+                "sim": ["sim_0"],
+            },
+            attrs={"units": "degC"},
+        )
+
+        result = processor._create_one_in_x_result_dataset(
+            ret_vals, ci_lower, ci_upper, None, data_array
+        )
+
+        assert "units" not in result.coords["one_in_x"].attrs
+        assert result.coords["one_in_x"].attrs["long_name"] == "return value"
 
     def test_add_dummy_time_with_time_delta(self):
         """Test add_dummy_time_to_wl with time_delta dimension."""
@@ -1197,6 +1250,30 @@ class TestMetricCalcCalculateOneInXSingle:
         assert "return_values" in result.data_vars
         assert "one_in_x" in result.dims
         assert "sim" in result.dims
+        assert result.coords["one_in_x"].attrs["long_name"] == "return period"
+        assert result.coords["one_in_x"].attrs["units"] == "year"
+        np.testing.assert_array_equal(result.coords["one_in_x"].values, [10, 50])
+
+    def test_one_in_x_return_values_coordinate_metadata(self, one_in_x_da_with_sim):
+        """Return-value mode labels one_in_x as thresholds, not years."""
+        data = one_in_x_da_with_sim.copy()
+        data.attrs["units"] = "degC"
+        processor = MetricCalc(
+            {
+                "one_in_x": {
+                    "return_values": [20.0, 30.0],
+                    "distribution": "gev",
+                    "goodness_of_fit_test": False,
+                }
+            }
+        )
+
+        result = processor._calculate_one_in_x_single(data)
+
+        assert "return_periods" in result.data_vars
+        assert result.coords["one_in_x"].attrs["long_name"] == "return value"
+        assert "units" not in result.coords["one_in_x"].attrs
+        np.testing.assert_array_equal(result.coords["one_in_x"].values, [20.0, 30.0])
 
 
 class TestMetricCalcAdaptiveBatchSize:
@@ -1329,6 +1406,9 @@ class TestMetricCalcExecuteOneInX:
 
         assert isinstance(result, xr.Dataset)
         assert "return_values" in result.data_vars
+        assert result.coords["one_in_x"].attrs["long_name"] == "return period"
+        assert result.coords["one_in_x"].attrs["units"] == "year"
+        np.testing.assert_array_equal(result.coords["one_in_x"].values, [10, 50])
 
     def test_execute_one_in_x_with_dataset(self, one_in_x_ds_with_sim):
         """Test execute method with 1-in-X on Dataset."""
