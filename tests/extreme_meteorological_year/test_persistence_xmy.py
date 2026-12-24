@@ -17,13 +17,14 @@ from scipy.optimize import OptimizeWarning
 from climakitae.core.constants import UNSET
 from climakitae.explore.extreme_meteorological_year import (
     reformatted_time_coordinate,
+    get_local_time_coordinate,
     persistence_XMY,
     persistence_get_top_hours,
 )
 
 
-def make_picked(years, hours_of_year):
-    """Helper to build a mock xr.DataArray matching the expected coords for testing
+def _make_picked(years, hours_of_year):
+    """Helper to build a test data array matching the expected coords for testing
     reformatted_time_coordinate()."""
     return xr.DataArray(
         data=np.zeros(len(years)),
@@ -36,6 +37,7 @@ def make_picked(years, hours_of_year):
 
 
 def _expected_non_leap_hours(start_year: int, end_year: int) -> pd.DatetimeIndex:
+    """Return an hourly reference year with no hours during leap day."""
     idx = pd.date_range(
         start=f"{start_year}-01-01 00:00:00",
         end=f"{end_year}-12-31 23:00:00",
@@ -44,12 +46,93 @@ def _expected_non_leap_hours(start_year: int, end_year: int) -> pd.DatetimeIndex
     return idx[~((idx.month == 2) & (idx.day == 29))]
 
 
+def _make_np_time_da(start: str, end: str, step: np.timedelta64) -> xr.DataArray:
+    """Generate an hourly time series with no leap day timestamps in numpy datetime64 format."""
+    start_dt = np.datetime64(start, "ns")
+    end_dt = np.datetime64(end, "ns")
+    values = np.arange(start_dt, end_dt, step, dtype="datetime64[ns]")
+    test_array = xr.DataArray(values, dims=["time"], coords={"time": values})
+    test_array = test_array.sel(
+        time=~((test_array.time.dt.month == 2) & (test_array.time.dt.day == 29))
+    )
+    return test_array
+
+
+class TestGetLocalTimeCoordinate:
+
+    @pytest.mark.parametrize("offset_hours", [-12, -8, -5, 0, 1, 5, 12])
+    @pytest.mark.parametrize("year", [1996, 2000, 2004, 2020, 2024])
+    def test_no_feb_29_in_returned_series_numpy_datetimes(self, offset_hours, year):
+        """Feb 29 must never appear in the shifted time axis."""
+        time_da = _make_np_time_da(
+            f"{year}-02-26T00:00:00",
+            f"{year}-03-03T00:00:00",
+            np.timedelta64(6, "h"),
+        )
+
+        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
+        dt = pd.to_datetime(result)
+
+        feb_29_mask = (dt.dt.month == 2) & (dt.dt.day == 29)
+        assert (
+            not feb_29_mask.any()
+        ), f"Found Feb 29 for year={year}, offset={offset_hours}"
+
+    @pytest.mark.parametrize("offset_hours", [-8, -5, 0, 3, 9])
+    def test_dates_always_increasing_with_numpy_datetimes(self, offset_hours):
+        """Returned timestamps must stay strictly increasing."""
+        time_da = _make_np_time_da(
+            "2019-12-30T00:00:00",
+            "2021-01-05T00:00:00",
+            np.timedelta64(6, "h"),
+        )
+        assert np.issubdtype(time_da.values.dtype, np.datetime64)
+
+        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
+        dt = pd.to_datetime(result)
+
+        assert dt.is_monotonic_increasing
+        diffs = dt.diff().dropna()
+        assert (diffs > pd.Timedelta(0)).all()
+
+    @pytest.mark.parametrize("offset_hours", [-8, -5, 1, 2])
+    def test_no_daylight_savings_offset_with_numpy_datetimes(self, offset_hours):
+        """There should be no time changes due to DST transitions."""
+        time_da = _make_np_time_da(
+            "2023-03-01T00:00:00",
+            "2023-11-30T00:00:00",
+            np.timedelta64(1, "h"),
+        )
+        assert np.issubdtype(time_da.values.dtype, np.datetime64)
+
+        raw_series = pd.Series(pd.DatetimeIndex(time_da.values))
+        input_diffs = raw_series.diff().dropna().reset_index(drop=True)
+
+        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
+        dt = pd.to_datetime(result)
+        result_diffs = dt.diff().dropna().reset_index(drop=True)
+
+        pd.testing.assert_series_equal(result_diffs, input_diffs)
+        assert (dt - raw_series == pd.Timedelta(hours=offset_hours)).all()
+
+    def test_explicit_feb_29_numpy_datetime_input_has_no_feb_29_output(self):
+        """Explicit Feb 29 inputs should raise an error."""
+        values = np.array(
+            ["2020-02-28T18:00:00", "2020-02-29T00:00:00", "2020-03-01T00:00:00"],
+            dtype="datetime64[ns]",
+        )
+        time_da = xr.DataArray(values, dims=["time"], coords={"time": values})
+
+        with pytest.raises(ValueError, match="Time axis should not contain leap days."):
+            get_local_time_coordinate(time_da, offset_hours=-5)
+
+
 class TestFunctionsForXMY:
     """Test the general functions that are not part of the shock_XMY class."""
 
     def test_reformatted_time_coordinate_leap_year_skips_feb_29_boundary(self):
         """Verify exact hour transition from Feb 28 23:00 to Mar 01 00:00 in a leap year."""
-        picked = make_picked(
+        picked = _make_picked(
             years=[2024, 2024, 2024, 2024],
             hours_of_year=[1415, 1416, 1417, 1418],
         )
@@ -67,7 +150,7 @@ class TestFunctionsForXMY:
 
     def test_reformatted_time_coordinate_leap_year_end_of_year(self):
         """Verify hour 8760 lands on Dec 31 23:00 even in a leap year."""
-        picked = make_picked(years=[2020, 2024], hours_of_year=[8760, 8760])
+        picked = _make_picked(years=[2020, 2024], hours_of_year=[8760, 8760])
         result = reformatted_time_coordinate(picked)
 
         expected = pd.Index(
@@ -80,7 +163,7 @@ class TestFunctionsForXMY:
 
     def test_reformatted_time_coordinate_non_leap_year_unaffected(self):
         """Verify non-leap years (including 1900/2100 century exceptions) are not shifted."""
-        picked = make_picked(
+        picked = _make_picked(
             years=[2023, 2023, 2100, 2100],
             hours_of_year=[1416, 1417, 1417, 8760],
         )
@@ -103,7 +186,7 @@ class TestFunctionsForXMY:
         """Check all 8,760 hours of a leap year for invalid date."""
         hours = np.arange(1, 8761)
         years = np.full(8760, year)
-        picked = make_picked(years, hours)
+        picked = _make_picked(years, hours)
 
         result = reformatted_time_coordinate(picked)
 
@@ -114,7 +197,7 @@ class TestFunctionsForXMY:
 
     def test_reformatted_time_coordinate_mixed_leap_and_non_leap_years(self):
         """Ensure the boolean mask applies row-by-row in a mixed array."""
-        picked = make_picked(
+        picked = _make_picked(
             years=[2023, 2024, 2024, 2025, 2000],
             hours_of_year=[1417, 1416, 1417, 1417, 1417],
         )
