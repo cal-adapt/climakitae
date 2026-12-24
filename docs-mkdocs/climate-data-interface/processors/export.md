@@ -192,12 +192,12 @@ myfile_2.nc
 
 | Parameter | Type | Mode(s) | Description | Constraints |
 |-----------|------|---------|-------------|-------------|
-| `filename` | str | All | Base filename (no extension) | Default: `"dataexport"` |
+| `filename` | str | All | Base filename (no extension); may include a directory path | Default: `"dataexport"` |
 | `file_format` | str | All | Output format | `"NetCDF"`, `"Zarr"`, `"CSV"` (case-insensitive; aliases inferred) |
 | `mode` | str | All | Storage destination | `"local"` or `"s3"`; `"s3"` requires `file_format="Zarr"` |
 | `separated` | bool | 2, 3 | Export items to separate files | Ignored for gridded data without `closest_cell` |
 | `location_based_naming` | bool | 2, 3 | Use lat/lon in filenames | Effective when items have scalar lat/lon |
-| `filename_template` | str / None | All | Custom filename template | Optional |
+| `filename_template` | str / None | All | Custom filename template; only `{filename}`, `{name}`, `{lat}`, `{lon}` placeholders | Optional |
 | `export_method` | str | All | Return / handler routing | `"data"`, `"skip_existing"`, `"raw"`, `"calculate"`, `"both"`, `"none"` |
 | `raw_filename` | str / None | — | Custom name for raw export | Used by `_handle_dict_result` / `_handle_selective_export` |
 | `calc_filename` | str / None | — | Custom name for calculated export | Used by `_handle_dict_result` / `_handle_selective_export` |

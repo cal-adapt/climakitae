@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, Union
 import pandas as pd
 import xarray as xr
 
-from climakitae.core.constants import _NEW_ATTRS_KEY
+from climakitae.core.constants import _NEW_ATTRS_KEY, UNSET
 from climakitae.core.data_export import (
     _export_to_csv,
     _export_to_netcdf,
@@ -27,6 +27,9 @@ from climakitae.new_core.processors.abc_data_processor import (
 
 # Module logger
 logger = logging.getLogger(__name__)
+
+# Longest first, so ".csv.gz" is removed whole instead of leaving ".csv".
+_EXPORT_EXTENSIONS = (".csv.gz", ".zarr", ".csv", ".nc")
 
 
 # last possible step
@@ -83,8 +86,9 @@ class Export(DataProcessor):
     value : dict[str, Any]
         Configuration dictionary with the following supported keys:
 
-        filename (str, optional): Base output filename without extension.
-            Default: "dataexport"
+        filename (str, optional): Base output filename without extension. It can
+            include a directory path, relative to the working directory or
+            absolute; the directory must exist. Default: "dataexport"
         file_format (str, optional): Output file format. Supported values:
             "NetCDF", "Zarr", "CSV". Case-insensitive. Default: "NetCDF"
         mode (str, optional): Storage location for Zarr files.
@@ -226,8 +230,20 @@ class Export(DataProcessor):
         ValueError
             If invalid parameter values are provided (e.g., unknown file_format,
             S3 mode with non-Zarr format).
+
+        Notes
+        -----
+        ``value`` is normalized in place (for example ``file_format="nc"``
+        becomes ``"Netcdf"``), so the export validator that runs later on the
+        same query sees canonical values and does not log the correction again.
+        ``None`` or ``UNSET`` selects all defaults.
         """
-        value = dict(value)
+        if value is None or value is UNSET:
+            value = {}
+        elif not isinstance(value, dict):
+            raise ValueError(
+                f"Export parameters must be a dictionary, got {type(value).__name__}"
+            )
         check_export_params(value)
 
         self.value = value
@@ -955,8 +971,14 @@ class Export(DataProcessor):
                 # If extraction fails, skip location-based naming
                 pass
 
-        # Remove any existing extension from filename
-        base_filename = base_filename.split(".")[0]
+        # Remove an export extension the user may have typed. Only known
+        # extensions are removed, so dots in directories or in names such as
+        # "tasmax_1.5C" are kept.
+        lowered = base_filename.lower()
+        for extension in _EXPORT_EXTENSIONS:
+            if lowered.endswith(extension):
+                base_filename = base_filename[: -len(extension)]
+                break
 
         return base_filename
 

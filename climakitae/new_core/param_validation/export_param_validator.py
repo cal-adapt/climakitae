@@ -5,7 +5,7 @@ Validator for parameters provided to Export Processor.
 from __future__ import annotations
 
 import logging
-import re
+import string
 from typing import Any, Dict
 
 from climakitae.core.constants import UNSET
@@ -18,6 +18,9 @@ from climakitae.new_core.param_validation.param_validation_tools import (
 
 # Module logger
 logger = logging.getLogger(__name__)
+
+_INVALID_FILENAME_CHARS = ("<", ">", ":", '"', "|", "?", "*")
+_TEMPLATE_PLACEHOLDERS = ("filename", "name", "lat", "lon")
 
 
 @register_processor_validator("export")
@@ -58,8 +61,7 @@ def validate_export_param(
 
     if not isinstance(value, dict):
         logger.warning(
-            "Export parameters must be a dictionary, got %s. "
-            "Using default export configuration.",
+            "Export parameters must be a dictionary, got %s.",
             type(value).__name__,
         )
         return False
@@ -123,19 +125,32 @@ def _validate_filename_param(params: Dict[str, Any]) -> None:
     if not filename.strip():
         raise ValueError("filename cannot be empty or whitespace-only")
 
-    # Check for invalid filename characters
-    invalid_chars = ["<", ">", ":", '"', "|", "?", "*"]
-    if any(char in filename for char in invalid_chars):
-        raise ValueError(
-            f"filename contains invalid characters. "
-            f"Avoid: {', '.join(invalid_chars)}"
-        )
+    _check_filename_chars(filename, "filename")
 
-    # Warn about potential path separators
-    if "/" in filename or "\\" in filename:
-        logger.warning(
-            "filename appears to contain path separators. "
-            "Only the filename portion will be used for the output file."
+
+def _check_filename_chars(name: str, param_name: str) -> None:
+    """
+    Reject characters that are not portable in output file names.
+
+    Path separators are allowed: the Export processor writes to the full
+    path, relative to the working directory.
+
+    Parameters
+    ----------
+    name : str
+        File name or path to check.
+    param_name : str
+        Name of the export parameter, used in the error message.
+
+    Raises
+    ------
+    ValueError
+        If ``name`` contains a character from ``_INVALID_FILENAME_CHARS``.
+    """
+    if any(char in name for char in _INVALID_FILENAME_CHARS):
+        raise ValueError(
+            f"{param_name} contains invalid characters. "
+            f"Avoid: {', '.join(_INVALID_FILENAME_CHARS)}"
         )
 
 
@@ -394,14 +409,18 @@ def _validate_optional_filename_params(params: Dict[str, Any]) -> None:
     Raises
     ------
     ValueError
-        If raw_filename or calc_filename is set and is not a string
+        If raw_filename or calc_filename is set and is not a string, or
+        contains invalid file name characters
     """
     for param_name in ["raw_filename", "calc_filename"]:
         value = params.get(param_name)
-        if value is not None and not isinstance(value, str):
+        if value is None:
+            continue
+        if not isinstance(value, str):
             raise ValueError(
                 f"{param_name} must be a string or None, got {type(value).__name__}"
             )
+        _check_filename_chars(value, param_name)
 
 
 def _validate_filename_template_param(params: Dict[str, Any]) -> None:
@@ -416,7 +435,9 @@ def _validate_filename_template_param(params: Dict[str, Any]) -> None:
     Raises
     ------
     ValueError
-        If filename_template is invalid
+        If filename_template is not a string, is empty, cannot be formatted,
+        uses a placeholder other than those in ``_TEMPLATE_PLACEHOLDERS``,
+        or contains invalid file name characters
     """
     template = params.get("filename_template")
 
@@ -431,20 +452,32 @@ def _validate_filename_template_param(params: Dict[str, Any]) -> None:
     if not template.strip():
         raise ValueError("filename_template cannot be empty or whitespace-only")
 
-    # Check for valid template placeholders
-    valid_placeholders = ["{filename}", "{name}", "{lat}", "{lon}"]
+    # Export fills the template with str.format, so anything format cannot
+    # fill would fail only after the data is loaded.
+    try:
+        fields = [
+            field
+            for _, field, _, _ in string.Formatter().parse(template)
+            if field is not None
+        ]
+    except ValueError as e:
+        raise ValueError(f"filename_template is not a valid template: {e}") from e
 
-    # Look for invalid placeholder patterns
-    all_placeholders = re.findall(r"\{[^}]*\}", template)
-    invalid_placeholders = [p for p in all_placeholders if p not in valid_placeholders]
-
+    invalid_placeholders = [
+        f"{{{field}}}" for field in fields if field not in _TEMPLATE_PLACEHOLDERS
+    ]
     if invalid_placeholders:
-        logger.warning(
-            "filename_template contains unrecognized placeholders: %s. "
-            "Valid placeholders are: %s",
-            invalid_placeholders,
-            valid_placeholders,
+        valid = ", ".join(f"{{{p}}}" for p in _TEMPLATE_PLACEHOLDERS)
+        raise ValueError(
+            f"filename_template contains unrecognized placeholders: "
+            f"{', '.join(invalid_placeholders)}. Valid placeholders are: {valid}"
         )
+
+    try:
+        literal_text = template.format(**{p: "" for p in _TEMPLATE_PLACEHOLDERS})
+    except ValueError as e:
+        raise ValueError(f"filename_template is not a valid template: {e}") from e
+    _check_filename_chars(literal_text, "filename_template")
 
 
 def _validate_format_mode_compatibility(params: Dict[str, Any]) -> None:

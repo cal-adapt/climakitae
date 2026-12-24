@@ -32,6 +32,7 @@ from climakitae.new_core.param_validation.export_param_validator import (
     _validate_filename_template_param,
     _validate_format_mode_compatibility,
     _validate_mode_param,
+    _validate_optional_filename_params,
     validate_export_param,
 )
 
@@ -129,12 +130,12 @@ class TestValidateFilenameParam:
         with pytest.raises(ValueError, match="filename contains invalid characters"):
             _validate_filename_param(params)
 
-    def test_filename_with_path_separator_logs_warning(self, caplog):
-        """Test that filename with path separators logs warning."""
+    def test_filename_with_path_separator_is_valid(self, caplog):
+        """Test that a directory path is accepted without a warning."""
         params = {"filename": "path/to/file"}
         with caplog.at_level(logging.WARNING):
             _validate_filename_param(params)
-        assert "path separators" in caplog.text
+        assert caplog.text == ""
 
 
 class TestValidateFileFormatParam:
@@ -440,13 +441,32 @@ class TestValidateFilenameTemplateParam:
         with pytest.raises(ValueError, match="filename_template cannot be empty"):
             _validate_filename_template_param(params)
 
-    def test_invalid_placeholder_logs_warning(self, caplog):
-        """Test that invalid placeholders log a warning."""
-        params = {"filename_template": "{filename}_{invalid_placeholder}"}
-        with caplog.at_level(logging.WARNING):
-            _validate_filename_template_param(params)
-        assert "unrecognized placeholders" in caplog.text
-        assert "{invalid_placeholder}" in caplog.text
+    @pytest.mark.parametrize(
+        "template,match",
+        [
+            ("{filename}_{invalid_placeholder}", "unrecognized placeholders"),
+            ("{filename}_{}", "unrecognized placeholders"),
+            ("{filename", "not a valid template"),
+            ("{filename}*{lat}", "filename_template contains invalid characters"),
+        ],
+        ids=["unknown_name", "positional", "unbalanced_brace", "invalid_char"],
+    )
+    def test_unformattable_template_raises_value_error(self, template, match):
+        """Test that a template Export cannot fill or write is rejected early."""
+        with pytest.raises(ValueError, match=match):
+            _validate_filename_template_param({"filename_template": template})
+
+
+class TestValidateOptionalFilenameParams:
+    """Test class for _validate_optional_filename_params function."""
+
+    @pytest.mark.parametrize("param_name", ["raw_filename", "calc_filename"])
+    def test_invalid_characters_raise_value_error(self, param_name):
+        """Test that raw/calc filenames follow the filename character rules."""
+        with pytest.raises(
+            ValueError, match=f"{param_name} contains invalid characters"
+        ):
+            _validate_optional_filename_params({param_name: "bad?name"})
 
 
 class TestValidateFormatModeCompatibility:
