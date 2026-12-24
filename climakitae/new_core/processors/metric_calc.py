@@ -2149,6 +2149,30 @@ class MetricCalc(DataProcessor):
             }
         )
 
+        if "one_in_x" in result.coords:
+            if self.return_periods is not UNSET:
+                result.coords["one_in_x"].attrs.update(
+                    {
+                        "long_name": "return period",
+                        "description": (
+                            "1-in-X return period in years for the fitted "
+                            f"{self.distribution} extreme-value distribution"
+                        ),
+                        "units": "year",
+                    }
+                )
+            elif self.return_values is not UNSET:
+                result.coords["one_in_x"].attrs.update(
+                    {
+                        "long_name": "return value",
+                        "description": (
+                            "Threshold whose 1-in-X return period is estimated "
+                            f"from the fitted {self.distribution} extreme-value "
+                            "distribution"
+                        ),
+                    }
+                )
+
         if self.conf_int_upper_bound is UNSET:
             # Do not return confidence limit variables
             conf_list = [
