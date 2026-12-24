@@ -252,9 +252,9 @@ class DatasetFactory:
 
         Returns
         -------
-        list of tuple
-            List of tuples containing (processing_step_key, parameters)
-            ordered by processing priority.
+        list of DataProcessor
+            Processor instances ordered by registered priority, lowest first.
+            Processors with equal priority keep their order in the query.
 
         Warnings
         --------
@@ -263,10 +263,9 @@ class DatasetFactory:
 
         Notes
         -----
-        Processing step priority determines execution order:
-        - Priority 0-10: Preprocessing (bias adjustment, warming level)
-        - Priority 11-20: Core processing (variable calculations)
-        - Priority 21-30: Postprocessing (concatenation, attribute updates)
+        The priority passed to ``register_processor`` sets execution order,
+        lowest first. For example, ``clip`` (2) runs before ``warming_level``
+        (10), and ``export`` (9999) runs last.
 
         The method modifies the input query dictionary by adding a
         '_new_attributes' key containing metadata about applied processing steps.
@@ -277,7 +276,6 @@ class DatasetFactory:
 
         """
         processing_steps = []
-        priorities = []
 
         if query[PROC_KEY] is UNSET:
             # create empty processing step key
@@ -310,28 +308,14 @@ class DatasetFactory:
             registry_entry = self._processing_step_registry[key]
             processor_class, priority = registry_entry[0], registry_entry[1]
 
-            index = len(processing_steps)
-            if not priorities:
-                priorities.append(priority)
-                index = 0
-            elif priority not in priorities:
-                # insert the new step in the correct order
-                # lowest priority first
-                for i, p in enumerate(priorities):
-                    if priority < p:
-                        index = i
-                        break
-                priorities.insert(index, priority)
-            else:
-                # if the priority already exists, we append after the last occurrence
-                indices = [i for i, p in enumerate(priorities) if p == priority]
-                index = indices[-1] + 1
-            processing_steps.insert(index, processor_class(value))
+            processing_steps.append((priority, processor_class(value)))
 
             # modify query in place
             query[_NEW_ATTRS_KEY][key] = value
 
-        return processing_steps
+        # sorted() is stable, so tied priorities keep query order
+        processing_steps.sort(key=lambda step: step[0])
+        return [processor for _, processor in processing_steps]
 
     def register_catalog(self, key: str, catalog_url: str) -> None:
         """Register a data catalog with the factory.

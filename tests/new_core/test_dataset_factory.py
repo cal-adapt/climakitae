@@ -275,6 +275,23 @@ class TestDatasetFactoryProcessingSteps:
         # priority 5 (filter_unadjusted_models)
         assert result[1] is mock_default_instance
 
+    def test_get_processing_steps_tied_priority_then_lower_insert(self):
+        """Test a tie followed by a lower-priority insert keeps priority order."""
+        priorities = {"a": 10, "b": 10, "c": 20, "d": 15}
+        self.factory._processing_step_registry = {
+            key: (MagicMock(return_value=key), priority)
+            for key, priority in priorities.items()
+        }
+        query = {
+            PROC_KEY: {key: None for key in priorities},
+            "catalog": "cadcat",
+            _NEW_ATTRS_KEY: {},
+        }
+
+        result = self.factory._get_list_of_processing_steps(query)
+
+        assert result == ["a", "b", "d", "c"]
+
     def test_multivariable_export_processor_runs_last(self):
         """Test multi-variable queries order export after data processors."""
         query = {
