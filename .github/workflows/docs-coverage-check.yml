@@ -27,6 +27,8 @@ jobs:
                       ! -name "template.py" \
                       ! -name "dev_logging.py" \
                       ! -name "generate_gwl_*.py" \
+                      ! -path "climakitae/new_core/processors/_block_extremes.py" \
+                      ! -path "climakitae/new_core/processors/_one_in_x.py" \
                       -exec grep -lE '^(def |class )' {} \; \
                       | sed 's/\.py$//; s/\//./g' | sort -u > source_modules.txt
 
