@@ -310,7 +310,7 @@ class TestValidateMetricCalcParam:
             )
 
         assert result is False
-        assert "Unsupported metric_calc settings for variable" in caplog.text
+        assert "Unknown keys in processes.metric_calc.by_variable.tasmax" in caplog.text
 
     def test_param_dict(self):
         """Test validate_metric_calc_param with a valid parameter dictionary."""
@@ -538,7 +538,7 @@ class TestValidateOneInXParameters:
                 "return_periods": [10, 20],
                 "distribution": "gev",
                 "extremes_type": "max",
-                "duration": (3, "day"),
+                "event_duration": (3, "day"),
                 "variable_preprocessing": {
                     "precipitation": {"daily_aggregation": True}
                 },

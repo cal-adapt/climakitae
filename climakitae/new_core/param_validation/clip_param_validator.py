@@ -18,6 +18,7 @@ from climakitae.new_core.param_validation.abc_param_validation import (
 )
 from climakitae.new_core.param_validation.param_validation_tools import (
     _get_closest_options,
+    _validate_option_keys,
 )
 from climakitae.new_core.processors.processor_utils import (
     find_station_match,
@@ -431,6 +432,11 @@ def _validate_dict_param(value: dict) -> bool:
     has_boundaries = "boundaries" in value
     has_points = "points" in value
 
+    if not _validate_option_keys(
+        value, "clip", {"boundaries", "points", "separated", "persist"}
+    ):
+        return False
+
     if not has_boundaries and not has_points:
         msg = (
             "Dict parameter for Clip must contain 'boundaries' or 'points' key. "
@@ -474,17 +480,6 @@ def _validate_dict_param(value: dict) -> bool:
             logger.warning(msg)
             # Still valid, just a warning
 
-        # Check for unknown keys
-        known_keys = {"points", "separated", "persist"}
-        unknown_keys = set(value.keys()) - known_keys
-        if unknown_keys:
-            msg = (
-                f"Unknown keys in clip dict parameter: {unknown_keys}. "
-                f"Valid keys for points mode are: {known_keys}"
-            )
-            logger.warning(msg)
-            # Still valid, just a warning
-
         logger.debug("Points dict parameter validated successfully")
         return True
 
@@ -520,17 +515,6 @@ def _validate_dict_param(value: dict) -> bool:
         msg = (
             "Using 'separated': True with a single boundary has no effect. "
             "Consider removing the 'separated' option or adding more boundaries."
-        )
-        logger.warning(msg)
-        # Still valid, just a warning
-
-    # Check for unknown keys
-    known_keys = {"boundaries", "separated", "persist"}
-    unknown_keys = set(value.keys()) - known_keys
-    if unknown_keys:
-        msg = (
-            f"Unknown keys in clip dict parameter: {unknown_keys}. "
-            f"Valid keys are: {known_keys}"
         )
         logger.warning(msg)
         # Still valid, just a warning

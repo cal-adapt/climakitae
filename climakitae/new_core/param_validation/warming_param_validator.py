@@ -13,6 +13,9 @@ from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.param_validation.abc_param_validation import (
     register_processor_validator,
 )
+from climakitae.new_core.param_validation.param_validation_tools import (
+    _validate_option_keys,
+)
 from climakitae.util.utils import read_csv_file
 
 # Module logger
@@ -149,6 +152,18 @@ def _check_input_types(
     if not isinstance(value, dict):
         msg = "Warming Level Processor expects a dictionary of parameters. Please check the configuration."
         logger.warning(msg)
+        return False
+
+    if not _validate_option_keys(
+        value,
+        "warming_level",
+        {
+            "warming_levels",
+            "warming_level_months",
+            "warming_level_window",
+            "add_dummy_time",
+        },
+    ):
         return False
 
     wl = value.get("warming_levels", UNSET)

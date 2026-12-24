@@ -752,13 +752,12 @@ class TestValidateDictParam:
             result = _validate_dict_param({"boundaries": ["CA"], "separated": True})
             assert result is True  # Still valid, just warns
 
-    def test_validate_dict_unknown_keys_warns(self, mock_boundaries):
-        """Test _validate_dict_param with unknown keys warns but still valid."""
-        with pytest.warns(UserWarning, match="Unknown keys"):
-            result = _validate_dict_param(
-                {"boundaries": ["CA", "OR"], "unknown_key": "value"}
-            )
-            assert result is True  # Still valid, just warns
+    def test_validate_dict_unknown_keys_rejected(self, caplog):
+        """Reject unknown options in a boundary configuration."""
+        assert not _validate_dict_param(
+            {"boundaries": ["CA", "OR"], "unknown_key": "value"}
+        )
+        assert "Unknown keys in processes.clip: ['unknown_key']" in caplog.text
 
     def test_validate_dict_invalid_boundary_in_list(self):
         """Test _validate_dict_param with invalid boundary key in list."""

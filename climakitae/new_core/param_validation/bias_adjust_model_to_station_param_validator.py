@@ -52,6 +52,9 @@ from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.param_validation.abc_param_validation import (
     register_processor_validator,
 )
+from climakitae.new_core.param_validation.param_validation_tools import (
+    _validate_option_keys,
+)
 from climakitae.new_core.processors.bias_adjust_model_to_station import (
     _VARIABLE_ID_TO_HDP_VARIABLE,
 )
@@ -174,6 +177,13 @@ def validate_bias_adjustment_station_data_param(
             f"Example: {{'stations': ['Sacramento (KSAC)']}}"
         )
         logger.warning(msg)
+        return False
+
+    if not _validate_option_keys(
+        value,
+        "bias_adjust_model_to_station",
+        {"stations", "historical_slice", "window", "nquantiles", "group", "kind"},
+    ):
         return False
 
     # Check if query is provided early - needed for cross-validation
