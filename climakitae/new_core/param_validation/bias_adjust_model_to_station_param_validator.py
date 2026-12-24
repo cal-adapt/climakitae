@@ -52,7 +52,11 @@ from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.param_validation.abc_param_validation import (
     register_processor_validator,
 )
+from climakitae.new_core.param_validation.param_validation_tools import (
+    _get_closest_options,
+)
 from climakitae.new_core.processors.bias_adjust_model_to_station import (
+    _VALID_PARAMETERS,
     _VARIABLE_ID_TO_HDP_VARIABLE,
 )
 from climakitae.new_core.processors.processor_utils import (
@@ -111,9 +115,11 @@ def validate_bias_adjustment_station_data_param(
     """Validate parameters for BiasAdjustModelToStation processor.
 
     This function validates all parameters required for station bias adjustment:
-    - Station selection (must exist in the HDP catalog, all in one network)
-    - Historical slice (optional, must be valid years if provided)
+    - Station selection (must exist in the HDP catalog; each station's network
+      must provide the requested variable)
+    - Reference slice (optional; must span exactly 30 years if provided)
     - QDM parameters (window, nquantiles, group, kind)
+    - No unknown parameters (any other key fails validation)
     - Variable compatibility (currently only temperature variables supported)
 
     Parameters
@@ -121,7 +127,7 @@ def validate_bias_adjustment_station_data_param(
     value : Any
         Dictionary containing station bias adjustment parameters. Expected keys:
         - stations: list[str] - Station names or codes (REQUIRED)
-        - historical_slice: tuple[int, int], optional - Historical training period (default: (1980, 2014))
+        - reference_slice: tuple[int, int], optional - 30-year training period (default: (1981, 2010))
         - window: int, optional - Seasonal grouping window (default: 2160)
         - nquantiles: int, optional - Number of quantiles (default: 20)
         - group: str, optional - Temporal grouping (default: "time.dayofyear")
@@ -176,6 +182,21 @@ def validate_bias_adjustment_station_data_param(
         logger.warning(msg)
         return False
 
+    # Unknown keys would otherwise be silently ignored
+    unknown = sorted(set(value) - _VALID_PARAMETERS)
+    if unknown:
+        problems = []
+        for key in unknown:
+            closest = _get_closest_options(key, sorted(_VALID_PARAMETERS))
+            hint = f" (did you mean '{closest[0]}'?)" if closest else ""
+            problems.append(f"'{key}'{hint}")
+        logger.warning(
+            f"Unknown parameter(s) for bias_adjust_model_to_station: "
+            f"{', '.join(problems)}. Valid parameters: "
+            f"{', '.join(sorted(_VALID_PARAMETERS))}."
+        )
+        return False
+
     # Check if query is provided early - needed for cross-validation
     # This MUST come before station validation to avoid accessing DataCatalog
     # when we know the query is invalid
@@ -201,9 +222,9 @@ def validate_bias_adjustment_station_data_param(
     if not _validate_stations(value["stations"], query):
         return False
 
-    # Validate historical_slice parameter if provided
-    if "historical_slice" in value and not _validate_historical_slice(
-        value["historical_slice"]
+    # Validate reference_slice parameter if provided
+    if "reference_slice" in value and not _validate_reference_slice(
+        value["reference_slice"]
     ):
         return False
 
@@ -306,6 +327,24 @@ def _validate_stations(stations: Any, query: Dict[str, Any] | None = None) -> bo
     else:
         resolved_stations = stations
 
+    # Each station once: entries resolving to the same station (e.g. "KSAC"
+    # and its HDP id) would be loaded only once
+    first_entry = {}
+    duplicates = []
+    for entered, resolved in zip(stations, resolved_stations):
+        if resolved in first_entry:
+            duplicates.append(
+                f"'{entered}' (same station as '{first_entry[resolved]}')"
+            )
+        else:
+            first_entry[resolved] = entered
+    if duplicates:
+        logger.warning(
+            f"Each station can be listed only once; remove the duplicate "
+            f"station(s): {', '.join(duplicates)}."
+        )
+        return False
+
     try:
         _, network_ids = resolve_hdp_stations(resolved_stations, hdp_df)
     except ValueError as e:
@@ -342,44 +381,44 @@ def _validate_stations(stations: Any, query: Dict[str, Any] | None = None) -> bo
     return True
 
 
-def _validate_historical_slice(historical_slice: Any) -> bool:
-    """Validate historical slice parameter for bias adjustment training period.
+def _validate_reference_slice(reference_slice: Any) -> bool:
+    """Validate reference slice parameter for bias adjustment training period.
 
     Parameters
     ----------
-    historical_slice : Any
-        Historical training period tuple to validate.
+    reference_slice : Any
+        (start_year, end_year) tuple to validate.
 
     Returns
     -------
     bool
-        True if historical slice is valid, False otherwise.
+        True if reference slice is valid, False otherwise.
     """
     # Check type
-    if not isinstance(historical_slice, tuple):
+    if not isinstance(reference_slice, tuple):
         msg = (
-            f"'historical_slice' must be a tuple of (start_year, end_year), "
-            f"got {type(historical_slice).__name__}. "
-            f"Example: (1980, 2014)"
+            f"'reference_slice' must be a tuple of (start_year, end_year), "
+            f"got {type(reference_slice).__name__}. "
+            f"Example: (1981, 2010)"
         )
         logger.warning(msg)
         return False
 
     # Check length
-    if len(historical_slice) != 2:
+    if len(reference_slice) != 2:
         msg = (
-            f"'historical_slice' must contain exactly 2 elements (start_year, end_year), "
-            f"got {len(historical_slice)} elements."
+            f"'reference_slice' must contain exactly 2 elements (start_year, end_year), "
+            f"got {len(reference_slice)} elements."
         )
         logger.warning(msg)
         return False
 
-    start_year, end_year = historical_slice
+    start_year, end_year = reference_slice
 
     # Check both are integers
     if not isinstance(start_year, int) or not isinstance(end_year, int):
         msg = (
-            f"Historical slice years must be integers, "
+            f"Reference slice years must be integers, "
             f"got start_year={type(start_year).__name__}, "
             f"end_year={type(end_year).__name__}"
         )
@@ -395,7 +434,18 @@ def _validate_historical_slice(historical_slice: Any) -> bool:
         logger.warning(msg)
         return False
 
-    logger.debug("Historical slice validation passed: %s", historical_slice)
+    n_years = end_year - start_year + 1
+    if n_years != 30:
+        msg = (
+            f"'reference_slice' spans {n_years} years ({start_year}-{end_year}), "
+            f"but exactly 30 years are currently required. "
+            f"{'Narrow' if n_years > 30 else 'Widen'} it to a 30-year window, "
+            f"e.g. ({start_year}, {start_year + 29})."
+        )
+        logger.warning(msg)
+        return False
+
+    logger.debug("Reference slice validation passed: %s", reference_slice)
     return True
 
 

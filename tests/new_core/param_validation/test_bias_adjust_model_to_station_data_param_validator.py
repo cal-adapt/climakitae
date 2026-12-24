@@ -18,7 +18,7 @@ from climakitae.new_core.param_validation.bias_adjust_model_to_station_param_val
     _validate_catalog_requirement,
     _validate_downscaling_method_requirement,
     _validate_group,
-    _validate_historical_slice,
+    _validate_reference_slice,
     _validate_institution_id_requirement,
     _validate_kind,
     _validate_nquantiles,
@@ -95,7 +95,7 @@ class TestValidateBiasAdjustStationDataParam:
 
         value = {
             "stations": ["ASOSAWOS_72483023225"],
-            "historical_slice": (1990, 2010),
+            "reference_slice": (1981, 2010),
             "window": 2160,
             "nquantiles": 20,
             "group": "time.dayofyear",
@@ -187,6 +187,49 @@ class TestValidateBiasAdjustStationDataParam:
             result = validate_bias_adjustment_station_data_param(value, query=query)
         assert result is False
         mock_validate_stations.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "extra,expected",
+        [
+            ({"nquantile": 30}, "'nquantile' (did you mean 'nquantiles'?)"),
+            ({"historical_slice": (1991, 2020)}, "'historical_slice'"),
+            ({"windw": 60, "knd": "*"}, "'knd' (did you mean 'kind'?), 'windw'"),
+        ],
+        ids=["typo", "retired_name", "several_unknown"],
+    )
+    @patch(
+        "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._validate_stations"
+    )
+    def test_unknown_parameters_rejected(
+        self, mock_validate_stations, valid_query, extra, expected
+    ):
+        """Unknown keys fail before any station lookup, each one named."""
+        value = {"stations": ["ASOSAWOS_72483023225"], **extra}
+        with pytest.warns(UserWarning) as record:
+            result = validate_bias_adjustment_station_data_param(
+                value, query=valid_query
+            )
+        assert result is False
+        message = " ".join(str(w.message) for w in record)
+        assert "Unknown parameter(s) for bias_adjust_model_to_station" in message
+        assert expected in message
+        mock_validate_stations.assert_not_called()
+
+    def test_unknown_parameter_without_close_match(self, valid_query):
+        """No suggestion without a close match; valid parameters listed."""
+        value = {"stations": ["ASOSAWOS_72483023225"], "zzz": 1}
+        with pytest.warns(UserWarning) as record:
+            result = validate_bias_adjustment_station_data_param(
+                value, query=valid_query
+            )
+        assert result is False
+        message = " ".join(str(w.message) for w in record)
+        assert "'zzz'" in message
+        assert "did you mean" not in message
+        assert (
+            "Valid parameters: group, kind, nquantiles, reference_slice, "
+            "stations, window" in message
+        )
 
 
 class TestValidateStations:
@@ -387,6 +430,43 @@ class TestValidateStations:
     @patch(
         "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._get_station_metadata"
     )
+    @pytest.mark.parametrize(
+        "stations,expected",
+        [
+            (["KSAC", "KSAC"], "'KSAC' (same station as 'KSAC')"),
+            (
+                ["KSAC", "ASOSAWOS_72483023225"],
+                "'ASOSAWOS_72483023225' (same station as 'KSAC')",
+            ),
+        ],
+        ids=["repeated", "code_and_its_id"],
+    )
+    def test_duplicate_stations_rejected(
+        self, mock_get_metadata, mock_get_legacy_metadata, stations, expected
+    ):
+        """Entries resolving to the same station fail validation."""
+        mock_get_metadata.return_value = pd.DataFrame(
+            {"network_id": ["ASOSAWOS"], "station_id": ["ASOSAWOS_72483023225"]}
+        )
+        mock_get_legacy_metadata.return_value = pd.DataFrame(
+            {
+                "ID": ["KSAC"],
+                "station": ["Sacramento (KSAC)"],
+                "station id": [72483023225],
+            }
+        )
+
+        with pytest.warns(UserWarning, match="listed only once") as record:
+            result = _validate_stations(stations)
+        assert result is False
+        assert expected in str(record[0].message)
+
+    @patch(
+        "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._get_airport_code_lookup_table"
+    )
+    @patch(
+        "climakitae.new_core.param_validation.bias_adjust_model_to_station_param_validator._get_station_metadata"
+    )
     def test_valid_stations_skip_legacy_lookup(
         self, mock_get_metadata, mock_get_legacy_metadata
     ):
@@ -398,37 +478,30 @@ class TestValidateStations:
         mock_get_legacy_metadata.assert_not_called()
 
 
-class TestValidateHistoricalSlice:
-    """Test class for _validate_historical_slice function."""
+class TestValidateReferenceSlice:
+    """Test class for _validate_reference_slice function."""
 
     @pytest.mark.parametrize(
-        "historical_slice",
+        "reference_slice",
         [
-            (1980, 2014),
-            (1990, 2010),
-            (1980, 2000),
-            (2000, 2014),
-            # No fixed HadISD-derived bound applies to HDP: coverage varies
-            # per station and is validated at runtime against the actual data.
-            (1950, 1970),
-            (2015, 2022),
+            # No fixed bounds; coverage is checked at runtime
+            (1981, 2010),  # matches the processor's own default
+            (1950, 1979),
+            (2015, 2044),
         ],
         ids=[
-            "full_period",
-            "partial_period",
-            "early_period",
-            "late_period",
+            "default_span",
             "before_legacy_1980_bound",
             "after_legacy_2014_bound",
         ],
     )
-    def test_valid_historical_slices(self, historical_slice):
-        """Test validation with valid historical periods."""
-        result = _validate_historical_slice(historical_slice)
+    def test_valid_reference_slices(self, reference_slice):
+        """Test validation with valid (exactly-30-year) historical periods."""
+        result = _validate_reference_slice(reference_slice)
         assert result is True
 
     @pytest.mark.parametrize(
-        "historical_slice,error_match",
+        "reference_slice,error_match",
         [
             ([1980, 2014], "must be a tuple"),
             ((1980,), "must contain exactly 2 elements"),
@@ -437,21 +510,33 @@ class TestValidateHistoricalSlice:
             ((1980, "2014"), "must be integers"),
             ((2000, 2000), "must be less than"),
             ((2014, 1980), "must be less than"),
+            ((1980, 2014), "exactly 30"),  # 35 years, too long
+            ((1990, 2010), "exactly 30"),  # 21 years, too short
+            ((1980, 2000), "exactly 30"),  # 21 years, too short
+            ((2000, 2014), "exactly 30"),  # 15 years, too short
+            ((1950, 1970), "exactly 30"),  # 21 years, too short
+            ((2015, 2022), "exactly 30"),  # 8 years, too short
         ],
         ids=[
             "list_not_tuple",
-            "too_short",
-            "too_long",
+            "too_short_tuple",
+            "too_long_tuple",
             "start_string",
             "end_string",
             "equal_years",
             "reversed_years",
+            "full_period_too_long",
+            "partial_period_too_short",
+            "early_period_too_short",
+            "late_period_too_short",
+            "before_legacy_1980_bound_too_short",
+            "after_legacy_2014_bound_too_short",
         ],
     )
-    def test_invalid_historical_slices(self, historical_slice, error_match):
+    def test_invalid_reference_slices(self, reference_slice, error_match):
         """Test validation with invalid historical periods."""
         with pytest.warns(UserWarning, match=error_match):
-            result = _validate_historical_slice(historical_slice)
+            result = _validate_reference_slice(reference_slice)
         assert result is False
 
 
