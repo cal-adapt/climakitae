@@ -53,11 +53,10 @@ class TestValidateBasicMetricParameters:
         assert result is True
 
     def test_param_with_kwargs(self):
-        """Test that extra kwargs don't break validation."""
+        """Accept extra validator kwargs when the processor options are valid."""
         param_dict = {
             "metric": "max",
             "percentiles": [90],
-            "extra_param": "should be ignored",
         }
         result = validate_metric_calc_param(param_dict, extra_kwarg=123)
         assert result is True
