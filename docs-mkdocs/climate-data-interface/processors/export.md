@@ -10,7 +10,7 @@ Write climate data to disk in NetCDF, Zarr, or CSV. Handles gridded datasets, mu
 
 ```mermaid
 flowchart TD
-    Init([__init__: parse value dict]) --> Validate["_validate_parameters<br/>(format ∈ {zarr, netcdf, csv}; mode ∈ {local, s3};<br/>s3 requires zarr; export_method valid)"]
+    Init([__init__: parse value dict]) --> Validate["check_export_params<br/>(shared with the export validator:<br/>format, mode, s3 requires zarr,<br/>export_method, filename, booleans)"]
     Validate --> Start([execute])
     Start --> MethodCheck{export_method}
 
@@ -50,7 +50,7 @@ flowchart TD
     ReturnNoop --> Done
 
     click Init "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/export.py#L197" "__init__"
-    click Validate "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/export.py#L238" "_validate_parameters"
+    click Validate "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/param_validation/export_param_validator.py" "check_export_params"
     click Start "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/export.py#L326" "execute"
     click ExportData "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/export.py#L394" "_export_data dispatcher"
     click MatchResult "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/export.py#L432" "match result"
@@ -208,7 +208,7 @@ myfile_2.nc
 | Method | Link to Code | Purpose |
 |--------|-------|---------|
 | `__init__` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A__init__+path%3Aexport.py&type=code) | Parse `value` dict, set defaults |
-| `_validate_parameters` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_validate_parameters+path%3Aexport.py&type=code) | Validate format / mode / export_method / types |
+| `check_export_params` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3Acheck_export_params&type=code) | Shared export settings check (also used by the export validator) |
 | `execute` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3Aexecute+path%3Aexport.py&type=code) | Route by `export_method`; returns input unchanged |
 | `_export_data` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_export_data+path%3Aexport.py&type=code) | `match result` dispatcher (Dataset/DataArray, dict, list/tuple) |
 | `_export_collection` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_export_collection+path%3Aexport.py&type=code) | List/tuple handler honoring `separated` and `location_based_naming` |

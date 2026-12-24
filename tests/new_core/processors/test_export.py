@@ -55,19 +55,19 @@ class TestExportInitialization:
 
     def test_init_invalid_file_format(self):
         """Test initialization with invalid file format."""
-        with pytest.raises(ValueError, match="file_format must be one of"):
+        with pytest.raises(
+            ValueError, match='file_format "InvalidFormat" is not valid'
+        ):
             Export({"file_format": "InvalidFormat"})
 
     def test_init_invalid_mode(self):
         """Test initialization with invalid mode."""
-        with pytest.raises(ValueError, match="mode must be one of"):
+        with pytest.raises(ValueError, match='mode "invalid_mode" is not valid'):
             Export({"mode": "invalid_mode"})
 
     def test_init_s3_requires_zarr(self):
         """Test that S3 mode requires Zarr format."""
-        with pytest.raises(
-            ValueError, match='To export to AWS S3 you must use file_format="Zarr"'
-        ):
+        with pytest.raises(ValueError, match="only supported with Zarr format"):
             Export({"mode": "s3", "file_format": "NetCDF"})
 
     def test_init_invalid_types(self):
@@ -95,8 +95,15 @@ class TestExportInitialization:
 
     def test_init_invalid_export_method(self):
         """Test initialization with invalid export method."""
-        with pytest.raises(ValueError, match="export_method must be one of"):
+        with pytest.raises(
+            ValueError, match='export_method "invalid_method" is not valid'
+        ):
             Export({"export_method": "invalid_method"})
+
+    def test_init_applies_validator_filename_rules(self):
+        """Test that Export rejects filenames that the export validator rejects."""
+        with pytest.raises(ValueError, match="filename contains invalid characters"):
+            Export({"filename": "bad*name"})
 
 
 class TestExportFilenameGeneration:
