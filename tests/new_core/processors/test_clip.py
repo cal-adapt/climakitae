@@ -111,11 +111,28 @@ class TestClipInitSeparated:
         assert clip.operation == "union"
 
     def test_init_separated_dict_missing_boundaries(self):
-        """Test initialization with dict input missing boundaries key raises error."""
+        """Test a dict without boundaries or points raises in execute, not init."""
+        clip = Clip({"separated": True})
         with pytest.raises(
             ValueError, match="must contain 'boundaries' or 'points' key"
         ):
-            Clip({"separated": True})
+            clip.execute(xr.Dataset(), {})
+
+    def test_init_points_dict_accepts_lat_lon_lists(self):
+        """Test [lat, lon] lists in a points dict become a float point list."""
+        clip = Clip({"points": [[37, -122], [34, -118]], "separated": True})
+        assert clip.is_multi_point is True
+        assert clip.extract_points is True
+        assert clip.point_list == [(37.0, -122.0), (34.0, -118.0)]
+
+    def test_execute_boundary_name_with_slash_uses_boundary_lookup(self):
+        """Test 'Burbank/Glendale' is clipped as a boundary, not read as a file."""
+        clip = Clip("Burbank/Glendale")
+        clip.set_data_accessor(MagicMock())
+        with patch.object(clip, "_get_boundary_geometry", return_value=None) as geom:
+            with pytest.raises(ValueError, match="Failed to create geometry"):
+                clip.execute(xr.Dataset(), {})
+        geom.assert_called_once_with("Burbank/Glendale")
 
     def test_init_separated_single_boundary(self):
         """Test initialization with dict input and single boundary."""
@@ -1022,8 +1039,7 @@ class TestClipExecuteErrorHandling:
 
     def test_execute_invalid_value_type(self):
         """Test execute with invalid value type - outcome: raises ValueError."""
-        clip = Clip("CA")
-        clip.value = 123  # Invalid type
+        clip = Clip(123)
 
         with pytest.raises(ValueError, match="Invalid value type for clipping"):
             context = {}
@@ -3076,10 +3092,7 @@ class TestClipStationExecute:
             }
         )
 
-    @patch(
-        "climakitae.new_core.processors.clip.is_station_identifier", return_value=True
-    )
-    def test_execute_single_station_identifier(self, mock_is_station):
+    def test_execute_single_station_identifier(self):
         """Test execute with single station identifier string."""
         clip = Clip("KSAC")
         mock_catalog = MagicMock()
@@ -3111,10 +3124,7 @@ class TestClipStationExecute:
             assert clip.is_single_point is True
             mock_clip_point.assert_called()
 
-    @patch(
-        "climakitae.new_core.processors.clip.is_station_identifier", return_value=True
-    )
-    def test_execute_multivariable_station_uses_common_cell(self, mock_is_station):
+    def test_execute_multivariable_station_uses_common_cell(self):
         """Test station-coordinate clipping keeps the same cell for every field."""
         dataset = self.sample_dataset.copy()
         dataset["pr"] = xr.full_like(dataset["tas"], 5.0)
@@ -3140,12 +3150,9 @@ class TestClipStationExecute:
         assert result["tas"].isnull().all()
         assert result["pr"].values.tolist() == [5.0] * 10
 
-    @patch(
-        "climakitae.new_core.processors.clip.is_station_identifier", return_value=True
-    )
-    def test_execute_single_station_error_handling(self, mock_is_station):
+    def test_execute_single_station_error_handling(self):
         """Test execute handles station coordinate lookup failure."""
-        clip = Clip("INVALID_STATION")
+        clip = Clip("KXYZ")
         mock_catalog = MagicMock()
         clip.set_data_accessor(mock_catalog)
 
@@ -3157,10 +3164,7 @@ class TestClipStationExecute:
             with pytest.raises(ValueError, match="Station clipping failed"):
                 clip.execute(self.sample_dataset, {})
 
-    @patch(
-        "climakitae.new_core.processors.clip.is_station_identifier", return_value=True
-    )
-    def test_execute_multi_station_identifiers(self, mock_is_station):
+    def test_execute_multi_station_identifiers(self):
         """Test execute with list of station identifiers."""
         clip = Clip(["KSAC", "KSFO"])
         mock_catalog = MagicMock()
@@ -3199,12 +3203,9 @@ class TestClipStationExecute:
             assert clip.is_multi_point is True
             mock_clip_multi.assert_called()
 
-    @patch(
-        "climakitae.new_core.processors.clip.is_station_identifier", return_value=True
-    )
-    def test_execute_multi_station_error_handling(self, mock_is_station):
+    def test_execute_multi_station_error_handling(self):
         """Test execute handles multi-station lookup failure."""
-        clip = Clip(["INVALID1", "INVALID2"])
+        clip = Clip(["KXY1", "KXY2"])
         mock_catalog = MagicMock()
         clip.set_data_accessor(mock_catalog)
 

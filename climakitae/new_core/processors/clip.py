@@ -123,7 +123,6 @@ Notes
 """
 
 import logging
-import os
 from typing import Any, Dict, Iterable, Union
 
 import geopandas as gpd
@@ -145,7 +144,11 @@ from climakitae.new_core.processors.abc_data_processor import (
     DataProcessor,
     register_processor,
 )
-from climakitae.new_core.processors.processor_utils import is_station_identifier
+from climakitae.new_core.processors.clip_request import (
+    ClipKind,
+    ClipRequest,
+    classify_clip_value,
+)
 from climakitae.util.utils import (
     add_crs_to_downscaled_data,
 )
@@ -169,7 +172,7 @@ class Clip(DataProcessor):
     ----------
     value : str | list | tuple | dict | gpd.GeoDataFrame
         The value(s) to clip the data by. Can be:
-        - str: Single boundary key, file path, or coordinate specification
+        - str: Single boundary key, station code, or geospatial file path
         - list: Multiple boundary keys of the same category OR list of (lat, lon) tuples
         - tuple: Coordinate bounds ((lat_min, lat_max), (lon_min, lon_max)) or single (lat, lon) point
         - dict: Configuration with ``boundaries`` or ``points`` key and optional flags
@@ -236,86 +239,62 @@ class Clip(DataProcessor):
             graph can become very large (millions of tasks), causing OOM errors during
             subsequent computations. Default is False for backward compatibility.
         """
-        # Handle dict input: extract boundaries, separated flag, and persist option
-        self.separated = False
-        self.boundary_names: list[str] = []
-        self.dimension_name: str | None = None
-        self.persist = persist
-
-        # Flag to extract individual points along a dimension (like old multi-point behavior)
-        self.extract_points = False
-
-        if isinstance(value, dict):
-            # Check for persist in dict config
-            if "persist" in value:
-                self.persist = value.get("persist", False)
-
-            if "boundaries" in value:
-                self.separated = value.get("separated", False)
-                self.boundary_names = list(value["boundaries"])
-                # Store the boundaries list as the value for processing
-                value = value["boundaries"]
-            elif "points" in value:
-                # Multi-point clipping with dict config
-                # Check for separated flag - if True, extract points along a dimension
-                self.extract_points = value.get("separated", False)
-                value = value["points"]
-            else:
-                # No recognized key - raise error
-                raise ValueError(
-                    "Dict input to Clip must contain 'boundaries' or 'points' key. "
-                    "Example: {'points': [(lat1, lon1), (lat2, lon2)], 'persist': True}"
-                )
-
-        self.value = value
         self.name = "clip"
         self.catalog: Union[DataCatalog, object] = UNSET
         self.needs_catalog = True
+        self.persist = persist
+        self.dimension_name: str | None = None
 
-        # Station-related attributes
+        # Station-related attributes, set in execute
         self.is_station = False
         self.is_multi_station = False
-        self.station_info = None  # Will store station metadata
+        self.station_info = None
 
-        # Check if this is a list of lat/lon tuples
-        self.is_multi_point = (
-            isinstance(value, list)
-            and len(value) > 0
-            and all(
-                isinstance(item, tuple)
-                and len(item) == 2
-                and all(isinstance(coord, (int, float)) for coord in item)
-                for item in value
-            )
-        )
+        # A bad value raises in execute, not here. DatasetFactory builds
+        # processors before the clip validator runs, and the validator warning
+        # must come first.
+        self._init_error: ValueError | None = None
+        try:
+            self.request: ClipRequest | None = classify_clip_value(value)
+        except ValueError as e:
+            self.request = None
+            self._init_error = e
 
-        if self.is_multi_point:
-            self.point_list = [(float(lat), float(lon)) for lat, lon in value]
-            self.multi_mode = False
-            self.operation = None
+        kind = self.request.kind if self.request else None
+        names = kind in (ClipKind.BOUNDARIES, ClipKind.STATIONS)
+        if self.request is None:
+            self.value = value
+        elif names or kind is ClipKind.POINTS:
+            self.value = list(self.request.target)
         else:
-            # Determine if this is a multi-boundary operation
-            self.multi_mode = isinstance(value, list) and len(value) > 1
-            # Only use union if not separated mode
-            self.operation = (
-                "union" if (self.multi_mode and not self.separated) else None
-            )
+            self.value = self.request.target
 
-        # Check if this is a single point operation and store coordinates
-        self.is_single_point = (
-            isinstance(value, tuple)
-            and len(value) == 2
-            and all(isinstance(coord, (int, float)) for coord in value)
+        if self.request is not None and self.request.persist is not None:
+            self.persist = self.request.persist
+
+        # For boundaries, ``separated`` keeps each boundary along a dimension.
+        # For points, it extracts the points along a 'points' dimension.
+        separated = bool(self.request and self.request.separated)
+        self.separated = names and separated
+        self.extract_points = kind is ClipKind.POINTS and separated
+        self.boundary_names: list[str] = (
+            list(self.value) if names and isinstance(value, dict) else []
         )
+
+        self.is_multi_point = kind is ClipKind.POINTS
+        if self.is_multi_point:
+            self.point_list = self.value
+        self.multi_mode = names and len(self.value) > 1
+        self.operation = "union" if (self.multi_mode and not self.separated) else None
+
+        self.is_single_point = kind is ClipKind.POINT
         if self.is_single_point:
-            self.lat, self.lon = float(value[0]), float(value[1])
-        # log initialization
+            self.lat, self.lon = self.value
+
         logger.debug(
-            "Clip processor initialized value=%s multi_mode=%s is_multi_point=%s is_single_point=%s separated=%s",
+            "Clip processor initialized kind=%s value=%s separated=%s",
+            kind,
             self.value,
-            self.multi_mode,
-            self.is_multi_point,
-            getattr(self, "is_single_point", False),
             self.separated,
         )
 
@@ -354,78 +333,54 @@ class Clip(DataProcessor):
             clipping fails, no geometry can be created for a boundary clip,
             or clipping produces no result.
         """
-        # Placeholder for data subsetting logic
+        if self._init_error is not None:
+            raise self._init_error
+
         geom = UNSET
-        match self.value:
-            case str():
-                # Check if this is a station identifier
-                if is_station_identifier(self.value):
-                    try:
-                        self.lat, self.lon, self.station_info = (
-                            self._get_station_coordinates(self.value)
-                        )
-                        self.is_station = True
-                        self.is_single_point = True
-                        geom = None  # Will be handled as single point
-                    except (ValueError, RuntimeError) as e:
-                        raise ValueError(f"Station clipping failed: {str(e)}")
-                # check if string is path-like
-                elif os.path.exists(self.value):
-                    geom = gpd.read_file(self.value)
-                else:
-                    # try to find corresponding boundary key
-                    geom = self._get_boundary_geometry(self.value)
-            case list():
-                # Check if this is a list of station identifiers
-                if all(
-                    isinstance(item, str) and is_station_identifier(item)
-                    for item in self.value
-                ):
-                    try:
-                        self.point_list, station_metadata_list = (
-                            self._convert_stations_to_points(self.value)
-                        )
-                        self.is_multi_station = True
-                        self.is_multi_point = True
-                        self.station_info = station_metadata_list
-                        geom = None  # Will be handled as multi-point
-                    except (ValueError, RuntimeError) as e:
-                        raise ValueError(f"Multi-station clipping failed: {str(e)}")
-                # Handle multiple boundary keys (Phase 1) OR multiple lat/lon points
-                elif self.is_multi_point:
-                    geom = None  # Will be handled differently for multi-point
-                elif self.separated:
-                    # Separated mode: don't create union geometry, will clip each boundary separately
-                    geom = None  # Will be handled in separated clipping
-                else:
-                    geom = self._get_multi_boundary_geometry(self.value)
-            case tuple():
-                # Check if this is a single (lat, lon) point or bounds ((lat_min, lat_max), (lon_min, lon_max))
-                if len(self.value) == 2 and all(
-                    isinstance(coord, (int, float)) for coord in self.value
-                ):
-                    # Single (lat, lon) point - use closest gridcell approach
-                    geom = None  # Will be handled differently in clipping
-                else:
-                    # Coordinate bounds ((lat_min, lat_max), (lon_min, lon_max))
-                    geom = gpd.GeoDataFrame(
-                        geometry=[
-                            box(
-                                minx=self.value[1][0],
-                                miny=self.value[0][0],
-                                maxx=self.value[1][1],
-                                maxy=self.value[0][1],
-                            )
-                        ],
-                        crs=pyproj.CRS.from_epsg(4326),
-                        # 4326 is WGS84 i.e. lat/lon
+        match self.request.kind:
+            case ClipKind.STATION:
+                try:
+                    self.lat, self.lon, self.station_info = (
+                        self._get_station_coordinates(self.value)
                     )
-            case gpd.GeoDataFrame():
-                geom = self.value
-            case _:
-                raise ValueError(
-                    f"Invalid value type for clipping. Expected str, list, tuple, or GeoDataFrame but got {type(self.value)}."
+                except (ValueError, RuntimeError) as e:
+                    raise ValueError(f"Station clipping failed: {str(e)}")
+                self.is_station = True
+                self.is_single_point = True
+                geom = None
+            case ClipKind.STATIONS:
+                try:
+                    self.point_list, self.station_info = (
+                        self._convert_stations_to_points(self.value)
+                    )
+                except (ValueError, RuntimeError) as e:
+                    raise ValueError(f"Multi-station clipping failed: {str(e)}")
+                self.is_multi_station = True
+                self.is_multi_point = True
+                geom = None
+            case ClipKind.FILE:
+                geom = gpd.read_file(self.value)
+            case ClipKind.BOUNDARY:
+                geom = self._get_boundary_geometry(self.value)
+            case ClipKind.BOUNDARIES:
+                # Separated mode clips each boundary on its own, with no union
+                geom = (
+                    None
+                    if self.separated
+                    else self._get_multi_boundary_geometry(self.value)
                 )
+            case ClipKind.POINT | ClipKind.POINTS:
+                geom = None
+            case ClipKind.BBOX:
+                (lat_min, lat_max), (lon_min, lon_max) = self.value
+                geom = gpd.GeoDataFrame(
+                    geometry=[
+                        box(minx=lon_min, miny=lat_min, maxx=lon_max, maxy=lat_max)
+                    ],
+                    crs=pyproj.CRS.from_epsg(4326),  # WGS84 lat/lon
+                )
+            case ClipKind.GEODATAFRAME:
+                geom = self.value
 
         if (
             geom is None
