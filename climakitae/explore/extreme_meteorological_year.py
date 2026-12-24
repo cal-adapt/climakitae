@@ -226,6 +226,9 @@ def get_local_time_coordinate(time, offset_hours):
     -------
     pd.Series
     """
+    if ((time.dt.month == 2) & (time.dt.day == 29)).any():
+        raise ValueError("Time axis should not contain leap days.")
+
     delta = pd.Timedelta(hours=offset_hours)
 
     t = pd.DatetimeIndex(time.values)
