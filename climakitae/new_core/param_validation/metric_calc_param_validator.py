@@ -14,6 +14,9 @@ from climakitae.core.constants import UNSET
 from climakitae.new_core.param_validation.abc_param_validation import (
     register_processor_validator,
 )
+from climakitae.new_core.param_validation.param_validation_tools import (
+    _validate_option_keys,
+)
 
 # Module logger
 logger = logging.getLogger(__name__)
@@ -55,6 +58,24 @@ def validate_metric_calc_param(
             "\n\nMetricCalc Processor expects a dictionary configuration. "
             "\nPlease check the configuration."
         )
+        return False
+
+    if not _validate_option_keys(
+        value,
+        "metric_calc",
+        {
+            "metric",
+            "percentiles",
+            "percentiles_only",
+            "dim",
+            "dims",
+            "keepdims",
+            "skipna",
+            "by_variable",
+            "one_in_x",
+            "thresholds",
+        },
+    ):
         return False
 
     # Extract parameters for validation
@@ -134,23 +155,11 @@ def validate_metric_calc_param(
                 )
                 return False
 
-            invalid_settings = [
-                setting for setting in variable_config if not isinstance(setting, str)
-            ]
-            if invalid_settings:
-                logger.warning(
-                    "\n\nMetricCalc setting names for variable '%s' must be strings.",
-                    variable_name,
-                )
-                return False
-
-            unsupported_keys = set(variable_config) - supported_variable_keys - {"dims"}
-            if unsupported_keys:
-                logger.warning(
-                    "\n\nUnsupported metric_calc settings for variable '%s': %s.",
-                    variable_name,
-                    sorted(unsupported_keys),
-                )
+            if not _validate_option_keys(
+                variable_config,
+                f"metric_calc.by_variable.{variable_name}",
+                supported_variable_keys | {"dims"},
+            ):
                 return False
 
             config = {**shared_config, **variable_config}
@@ -292,6 +301,29 @@ def _validate_one_in_x_parameters(one_in_x_config: dict) -> bool:
             "\n\none_in_x configuration must be a dictionary. "
             "\nPlease check the configuration."
         )
+        return False
+
+    if not _validate_option_keys(
+        one_in_x_config,
+        "metric_calc.one_in_x",
+        {
+            "return_periods",
+            "return_values",
+            "distribution",
+            "extremes_type",
+            "event_duration",
+            "grouped_duration",
+            "block_size",
+            "goodness_of_fit_test",
+            "alpha",
+            "bootstrap_runs",
+            "bootstrap_seed",
+            "n_workers",
+            "print_goodness_of_fit",
+            "variable_preprocessing",
+            "check_ess",
+        },
+    ):
         return False
 
     # Extract parameters with defaults
@@ -506,7 +538,22 @@ def _validate_one_in_x_parameters(one_in_x_config: dict) -> bool:
         )
         return False
 
-    return True
+    preprocessing_path = "metric_calc.one_in_x.variable_preprocessing"
+    if not _validate_option_keys(
+        variable_preprocessing, preprocessing_path, {"precipitation"}
+    ):
+        return False
+    precipitation = variable_preprocessing.get("precipitation", {})
+    if not isinstance(precipitation, Mapping):
+        logger.warning(
+            "processes.%s.precipitation must be a mapping.", preprocessing_path
+        )
+        return False
+    return _validate_option_keys(
+        precipitation,
+        f"{preprocessing_path}.precipitation",
+        {"daily_aggregation", "remove_trace", "trace_threshold"},
+    )
 
 
 def _validate_threshold_parameters(thresholds_config: dict) -> bool:
@@ -516,6 +563,13 @@ def _validate_threshold_parameters(thresholds_config: dict) -> bool:
             "\n\nthresholds configuration must be a dictionary. "
             "\nPlease check the configuration."
         )
+        return False
+
+    if not _validate_option_keys(
+        thresholds_config,
+        "metric_calc.thresholds",
+        {"threshold_value", "threshold_direction", "period", "duration"},
+    ):
         return False
 
     valid_period_units = ("year", "month")
