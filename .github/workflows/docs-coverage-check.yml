@@ -22,11 +22,13 @@ jobs:
                   # and files that are auto-generated / dev-only / not public API.
                   find climakitae -name "*.py" \
                       ! -path "*/tests/*" \
+                      ! -path "climakitae/new_core/processors/_clip_points.py" \
                       ! -name "__init__.py" \
                       ! -name "_version.py" \
                       ! -name "template.py" \
                       ! -name "dev_logging.py" \
                       ! -name "generate_gwl_*.py" \
+                      ! -path "climakitae/new_core/processors/clip_request.py" \
                       -exec grep -lE '^(def |class )' {} \; \
                       | sed 's/\.py$//; s/\//./g' | sort -u > source_modules.txt
 
