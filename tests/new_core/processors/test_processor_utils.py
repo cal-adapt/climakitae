@@ -1,5 +1,6 @@
 """
-Unit tests for climakitae/new_core/processors/processor_utils.py.
+Unit tests for climakitae/new_core/processors/processor_utils.py and
+climakitae/new_core/processors/_block_extremes.py.
 
 This module contains comprehensive unit tests for the processor utility functions
 that handle block maxima extraction, effective sample size calculations,
@@ -16,7 +17,7 @@ import pytest
 import xarray as xr
 
 from climakitae.core.constants import UNSET
-from climakitae.new_core.processors.processor_utils import (
+from climakitae.new_core.processors._block_extremes import (
     FALLBACK_ESS_VALUE,
     LARGE_DATASET_THRESHOLD,
     LARGE_TIMESERIES_THRESHOLD,
@@ -33,6 +34,8 @@ from climakitae.new_core.processors.processor_utils import (
     _handle_nan_values_optimized,
     _optimize_chunking_for_block_maxima,
     _set_block_maxima_attributes,
+)
+from climakitae.new_core.processors.processor_utils import (
     extend_time_domain,
     find_station_match,
     resolve_airport_code_to_hdp_station_id,
@@ -665,7 +668,7 @@ class TestCheckEffectiveSampleSizeOptimized:
         # Mock the ESS calculation to raise an exception
         with (
             patch(
-                "climakitae.new_core.processors.processor_utils._calc_average_ess_gridded_optimized",
+                "climakitae.new_core.processors._block_extremes._calc_average_ess_gridded_optimized",
                 side_effect=ValueError("Calculation failed"),
             ),
             caplog.at_level(logging.WARNING),

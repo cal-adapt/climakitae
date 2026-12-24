@@ -773,7 +773,7 @@ class TestMetricCalcBootstrapStreams:
         """Auto mode uses every CPU, capped by the number of series."""
         processor = self._processor()
         with patch(
-            "climakitae.new_core.processors.metric_calc.cpu_count", return_value=4
+            "climakitae.new_core.processors._one_in_x.cpu_count", return_value=4
         ):
             assert processor._resolve_n_workers(500) == 4
             assert processor._resolve_n_workers(200) == 4
