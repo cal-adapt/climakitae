@@ -1,11 +1,11 @@
 """Utility functions for processing data arrays in climakitae."""
 
 import logging
+import re
 from typing import Dict, Union
 
 import numpy as np
 import pandas as pd
-import re
 import statsmodels as sm
 import xarray as xr
 
@@ -42,6 +42,11 @@ MEMORY_SPATIAL_SAMPLE_STEP = 10  # Spatial sampling step for in-memory arrays
 MEMORY_MAX_SPATIAL_SAMPLES = 50  # Maximum spatial samples for in-memory arrays
 
 
+_STATION_IDENTIFIER_PATTERN = re.compile(
+    r"^K[A-Z0-9]{3}$|\(K[A-Z0-9]{3}\)$", re.IGNORECASE
+)
+
+
 def is_station_identifier(value: str) -> bool:
     """
     Check if a string looks like a station identifier.
@@ -61,11 +66,14 @@ def is_station_identifier(value: str) -> bool:
 
     Notes
     -----
-    Recognizes two patterns:
-    1. 4-character codes starting with 'K' (common US airport weather stations)
+    Recognizes two patterns, case-insensitive:
+    1. A 4-character code: 'K' and 3 letters or digits (US airport stations)
        Examples: KSAC (Sacramento), KBFL (Bakersfield), KSFO (San Francisco)
-    2. Strings with parentheses containing a code with 'K'
+    2. A name that ends with such a code in parentheses
        Examples: "Sacramento (KSAC)", "San Francisco International (KSFO)"
+
+    The station table uses these two forms only. A looser match would also
+    take boundary names such as "Tribal Area: Maricopa (Ak-Chin)".
 
     Examples
     --------
@@ -77,16 +85,10 @@ def is_station_identifier(value: str) -> bool:
     False
     >>> is_station_identifier("Kern County")
     False
+    >>> is_station_identifier("Tribal Area: Maricopa (Ak-Chin)")
+    False
     """
-    # Check if it's a 4-character code starting with 'K' (common US airport codes)
-    if len(value) == 4 and value[0].upper() == "K" and value.isalnum():
-        return True
-
-    # Check if it contains parentheses with a code (e.g., "Sacramento (KSAC)")
-    if "(" in value and ")" in value and "K" in value.upper():
-        return True
-
-    return False
+    return _STATION_IDENTIFIER_PATTERN.search(value.strip()) is not None
 
 
 def find_station_match(station_identifier: str, stations_df) -> "pd.DataFrame":
