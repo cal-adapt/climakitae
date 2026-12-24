@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, Union
 import pandas as pd
 import xarray as xr
 
-from climakitae.core.constants import _NEW_ATTRS_KEY
+from climakitae.core.constants import _NEW_ATTRS_KEY, UNSET
 from climakitae.core.data_export import (
     _export_to_csv,
     _export_to_netcdf,
@@ -18,7 +18,7 @@ from climakitae.core.data_export import (
 )
 from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.param_validation.export_param_validator import (
-    _infer_file_format,
+    check_export_params,
 )
 from climakitae.new_core.processors.abc_data_processor import (
     DataProcessor,
@@ -27,6 +27,9 @@ from climakitae.new_core.processors.abc_data_processor import (
 
 # Module logger
 logger = logging.getLogger(__name__)
+
+# Longest first, so ".csv.gz" is removed whole instead of leaving ".csv".
+_EXPORT_EXTENSIONS = (".csv.gz", ".zarr", ".csv", ".nc")
 
 
 # last possible step
@@ -83,8 +86,9 @@ class Export(DataProcessor):
     value : dict[str, Any]
         Configuration dictionary with the following supported keys:
 
-        filename (str, optional): Base output filename without extension.
-            Default: "dataexport"
+        filename (str, optional): Base output filename without extension. It can
+            include a directory path, relative to the working directory or
+            absolute; the directory must exist. Default: "dataexport"
         file_format (str, optional): Output file format. Supported values:
             "NetCDF", "Zarr", "CSV". Case-insensitive. Default: "NetCDF"
         mode (str, optional): Storage location for Zarr files.
@@ -226,7 +230,22 @@ class Export(DataProcessor):
         ValueError
             If invalid parameter values are provided (e.g., unknown file_format,
             S3 mode with non-Zarr format).
+
+        Notes
+        -----
+        ``value`` is normalized in place (for example ``file_format="nc"``
+        becomes ``"Netcdf"``), so the export validator that runs later on the
+        same query sees canonical values and does not log the correction again.
+        ``None`` or ``UNSET`` selects all defaults.
         """
+        if value is None or value is UNSET:
+            value = {}
+        elif not isinstance(value, dict):
+            raise ValueError(
+                f"Export parameters must be a dictionary, got {type(value).__name__}"
+            )
+        check_export_params(value)
+
         self.value = value
         self.name = "_export"
         self.filename = value.get("filename", "dataexport")
@@ -240,97 +259,6 @@ class Export(DataProcessor):
         self.raw_filename = value.get("raw_filename", None)
         self.calc_filename = value.get("calc_filename", None)
         self._multi_variable_csv = False
-
-        # Validate inputs during initialization
-        self._validate_parameters()
-
-    def _validate_parameters(self):
-        """
-        Validate the export parameters.
-
-        Raises
-        ------
-        ValueError
-            If invalid parameter values are provided
-        """
-        # Validate and potentially auto-correct file format
-        valid_formats = ["zarr", "netcdf", "csv"]
-        if self.file_format.lower() not in valid_formats:
-            # Try to infer the intended format
-            inferred = _infer_file_format(self.file_format)
-            if inferred:
-                logger.info(
-                    "Interpreted file_format '%s' as '%s'.",
-                    self.file_format,
-                    inferred.upper(),
-                )
-                self.file_format = inferred.capitalize()
-            else:
-                raise ValueError(
-                    f'file_format must be one of {valid_formats}, got "{self.file_format}"'
-                )
-
-        # Validate mode
-        valid_modes = ["local", "s3"]
-        if self.mode.lower() not in valid_modes:
-            raise ValueError(f'mode must be one of {valid_modes}, got "{self.mode}"')
-
-        # Validate S3 + format combination
-        if (self.mode.lower() == "s3") and (self.file_format.lower() != "zarr"):
-            raise ValueError('To export to AWS S3 you must use file_format="Zarr"')
-
-        # Validate filename type
-        if not isinstance(self.filename, str):
-            raise ValueError(f"filename must be a string, got {type(self.filename)}")
-
-        # Validate separated type
-        if not isinstance(self.separated, bool):
-            raise ValueError(f"separated must be a boolean, got {type(self.separated)}")
-
-        # Validate export_method
-        valid_export_methods = [
-            "data",
-            "raw",
-            "calculate",
-            "both",
-            "skip_existing",
-            "none",
-        ]
-        if self.export_method.lower() not in valid_export_methods:
-            raise ValueError(
-                f'export_method must be one of {valid_export_methods}, got "{self.export_method}"'
-            )
-
-        # Validate location_based_naming type
-        if not isinstance(self.location_based_naming, bool):
-            raise ValueError(
-                f"location_based_naming must be a boolean, got {type(self.location_based_naming)}"
-            )
-
-        # Validate filename_template type
-        if self.filename_template is not None and not isinstance(
-            self.filename_template, str
-        ):
-            raise ValueError(
-                f"filename_template must be a string or None, got {type(self.filename_template)}"
-            )
-
-        # Validate fail_on_error type
-        if not isinstance(self.fail_on_error, bool):
-            raise ValueError(
-                f"fail_on_error must be a boolean, got {type(self.fail_on_error)}"
-            )
-
-        # Validate filename types
-        if self.raw_filename is not None and not isinstance(self.raw_filename, str):
-            raise ValueError(
-                f"raw_filename must be a string or None, got {type(self.raw_filename)}"
-            )
-
-        if self.calc_filename is not None and not isinstance(self.calc_filename, str):
-            raise ValueError(
-                f"calc_filename must be a string or None, got {type(self.calc_filename)}"
-            )
 
     def execute(
         self,
@@ -1043,8 +971,14 @@ class Export(DataProcessor):
                 # If extraction fails, skip location-based naming
                 pass
 
-        # Remove any existing extension from filename
-        base_filename = base_filename.split(".")[0]
+        # Remove an export extension the user may have typed. Only known
+        # extensions are removed, so dots in directories or in names such as
+        # "tasmax_1.5C" are kept.
+        lowered = base_filename.lower()
+        for extension in _EXPORT_EXTENSIONS:
+            if lowered.endswith(extension):
+                base_filename = base_filename[: -len(extension)]
+                break
 
         return base_filename
 

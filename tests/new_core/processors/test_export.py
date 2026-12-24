@@ -2,6 +2,7 @@
 Unit tests for climakitae/new_core/processors/export.py.
 """
 
+import logging
 from unittest.mock import patch
 
 import numpy as np
@@ -9,6 +10,10 @@ import pandas as pd
 import pytest
 import xarray as xr
 
+from climakitae.core.constants import UNSET
+from climakitae.new_core.param_validation.export_param_validator import (
+    validate_export_param,
+)
 from climakitae.new_core.processors.export import Export
 
 
@@ -55,19 +60,19 @@ class TestExportInitialization:
 
     def test_init_invalid_file_format(self):
         """Test initialization with invalid file format."""
-        with pytest.raises(ValueError, match="file_format must be one of"):
+        with pytest.raises(
+            ValueError, match='file_format "InvalidFormat" is not valid'
+        ):
             Export({"file_format": "InvalidFormat"})
 
     def test_init_invalid_mode(self):
         """Test initialization with invalid mode."""
-        with pytest.raises(ValueError, match="mode must be one of"):
+        with pytest.raises(ValueError, match='mode "invalid_mode" is not valid'):
             Export({"mode": "invalid_mode"})
 
     def test_init_s3_requires_zarr(self):
         """Test that S3 mode requires Zarr format."""
-        with pytest.raises(
-            ValueError, match='To export to AWS S3 you must use file_format="Zarr"'
-        ):
+        with pytest.raises(ValueError, match="only supported with Zarr format"):
             Export({"mode": "s3", "file_format": "NetCDF"})
 
     def test_init_invalid_types(self):
@@ -95,8 +100,34 @@ class TestExportInitialization:
 
     def test_init_invalid_export_method(self):
         """Test initialization with invalid export method."""
-        with pytest.raises(ValueError, match="export_method must be one of"):
+        with pytest.raises(
+            ValueError, match='export_method "invalid_method" is not valid'
+        ):
             Export({"export_method": "invalid_method"})
+
+    def test_init_applies_validator_filename_rules(self):
+        """Test that Export rejects filenames that the export validator rejects."""
+        with pytest.raises(ValueError, match="filename contains invalid characters"):
+            Export({"filename": "bad*name"})
+
+    @pytest.mark.parametrize("value", [None, UNSET])
+    def test_init_none_uses_defaults(self, value):
+        """Test that None or UNSET gives the defaults the validator promises."""
+        processor = Export(value)
+        assert processor.filename == "dataexport"
+        assert processor.file_format == "NetCDF"
+
+    def test_inferred_format_logged_once_in_pipeline_order(self, caplog):
+        """Test that Export then the validator log a format correction once.
+
+        DatasetFactory constructs Export before the export validator runs on
+        the same dict, so Export must leave the dict normalized.
+        """
+        params = {"file_format": "nc"}
+        with caplog.at_level(logging.INFO):
+            Export(params)
+            assert validate_export_param(params) is True
+        assert caplog.text.count("Interpreted file_format") == 1
 
 
 class TestExportFilenameGeneration:
@@ -120,6 +151,22 @@ class TestExportFilenameGeneration:
         processor = Export({"filename": "output"})
         filename = processor._generate_filename(self.ds)
         assert filename == "output"
+
+    @pytest.mark.parametrize(
+        "filename,expected",
+        [
+            ("output.nc", "output"),
+            ("output.CSV.GZ", "output"),
+            ("tasmax_1.5C", "tasmax_1.5C"),
+            ("./results/run", "./results/run"),
+            ("v1.2/run.zarr", "v1.2/run"),
+        ],
+        ids=["nc_ext", "csv_gz_ext", "dot_in_name", "relative_dir", "dot_in_dir"],
+    )
+    def test_generate_filename_strips_only_export_extension(self, filename, expected):
+        """Test that only a known export extension is removed from the name."""
+        processor = Export({"filename": filename})
+        assert processor._generate_filename(self.ds) == expected
 
     def test_generate_filename_separated(self):
         """Test filename generation with separated=True."""
