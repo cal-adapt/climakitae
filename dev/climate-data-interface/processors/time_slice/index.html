@@ -1044,6 +1044,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#out-of-range-dates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Out-of-Range Dates
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -2664,6 +2675,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#out-of-range-dates" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Out-of-Range Dates
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -3010,6 +3032,12 @@
 <li><strong>MAM</strong> — March, April, May (spring)</li>
 <li><strong>JJA</strong> — June, July, August (summer)</li>
 <li><strong>SON</strong> — September, October, November (fall)</li>
+</ul>
+<h3 id="out-of-range-dates">Out-of-Range Dates</h3>
+<p>For the <code>cadcat</code>, <code>renewable energy generation</code> and <code>sup3rcc</code> catalogs, a time slice is checked against the dates the requested data covers before any data is loaded:</p>
+<ul>
+<li><strong>Entirely outside the available dates</strong>: <code>.get()</code> logs a warning naming the available range and returns <code>None</code>.</li>
+<li><strong>Partly outside</strong>: <code>.get()</code> logs a warning and returns only the overlapping period.</li>
 </ul>
 <h2 id="code-references">Code References</h2>
 <table>
