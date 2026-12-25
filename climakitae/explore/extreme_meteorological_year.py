@@ -208,7 +208,7 @@ def reformatted_time_coordinate(picked):
     return result.strftime("%Y-%m-%d %H:%M")
 
 
-def get_local_time_coordinate(time, offset_hours):
+def get_local_time_coordinate(time, offset_hours, timezone_name=UNSET):
     """Use offset hours to shift a time axis (i.e. shift UTC to local time).
 
     This is a little complicated because we want to use a cached offset to avoid
@@ -265,7 +265,10 @@ def get_local_time_coordinate(time, offset_hours):
     )
 
     local_time_da = xr.DataArray(local_time, dims=["time"], coords={"time": local_time})
-    local_time_da.assign_attrs(time_attrs)
+    local_time_da = local_time_da.assign_attrs(time_attrs)
+    if timezone_name is UNSET:
+        timezone_name = f"{offset_hours:+}"
+    local_time_da.attrs["timezone"] = timezone_name
 
     return local_time_da
 
@@ -1795,9 +1798,10 @@ class persistence_XMY:
 
         # Now shifting the data from UTC to local time.
         offset_hours = self._get_utc_offset_hours()
-        local_time = get_local_time_coordinate(data["time"], offset_hours)
+        local_time = get_local_time_coordinate(
+            data["time"], offset_hours, self._timezone_name
+        )
         data = data.assign_coords(time=local_time)
-        data.attrs["timezone"] = self._timezone_name
 
         # Get desired time slice in local time. In the warming level case there may be
         # some missing hours at the end of the timeseries; that will be addressed
