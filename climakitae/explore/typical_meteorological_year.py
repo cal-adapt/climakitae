@@ -124,7 +124,8 @@ def _match_simulations(
     ------
     ValueError
         If a legacy simulation matches more than one catalog simulation, or
-        none unless ``skip_missing`` is set.
+        none unless ``skip_missing`` is set, or if no legacy simulation
+        matches at all.
     """
     sim_mapping = {}
     for legacy_sim in legacy_sims:
@@ -148,7 +149,34 @@ def _match_simulations(
                 f"among {[str(sim) for sim in catalog_sims]}."
             )
         sim_mapping[matches[0]] = legacy_sim
+    if legacy_sims and not sim_mapping:
+        raise ValueError(
+            f"None of the simulations {list(legacy_sims)} is in the result, "
+            f"which holds {[str(sim) for sim in catalog_sims]}."
+        )
     return sim_mapping
+
+
+def _squeeze_keep_simulation(da: xr.DataArray) -> xr.DataArray:
+    """Drop the length-one dimensions of a fetched variable, except simulation.
+
+    A warming-level query can leave a single simulation. A bare ``squeeze()``
+    would then remove the simulation dimension, and the steps that loop over
+    simulations would see none.
+
+    Parameters
+    ----------
+    da : xr.DataArray
+        A variable as ClimateData returned it.
+
+    Returns
+    -------
+    xr.DataArray
+        The same data without its length-one dimensions, simulation kept.
+    """
+    return da.squeeze(
+        [dim for dim in da.dims if dim != "simulation" and da.sizes[dim] == 1]
+    )
 
 
 def match_str_to_wl(warming_level: float | int) -> str:
@@ -1029,7 +1057,7 @@ class TMY:
             """Fetch a single variable and clean coordinate cruft."""
             self._vprint(f"  Fetching {variable_id} ({table_id})...")
             da = self._fetch_raw_variable(variable_id, table_id=table_id)
-            return da.squeeze().drop_vars(
+            return _squeeze_keep_simulation(da).drop_vars(
                 [
                     "lakemask",
                     "landmask",
@@ -1055,7 +1083,7 @@ class TMY:
                         raw_first.centered_year.values.ravel(),
                     )
                 )
-            first_var = raw_first.squeeze().drop_vars(
+            first_var = _squeeze_keep_simulation(raw_first).drop_vars(
                 [
                     "lakemask",
                     "landmask",

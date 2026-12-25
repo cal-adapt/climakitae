@@ -33,6 +33,7 @@ from climakitae.explore.typical_meteorological_year import (
     get_cdf_monthly,
     _get_hadisd_stations,
     _match_simulations,
+    _squeeze_keep_simulation,
 )
 
 
@@ -733,7 +734,7 @@ class shock_XMY:
             """Fetch a single variable and clean coordinate cruft."""
             self._vprint(f"  Fetching {variable_id} ({table_id})...")
             da = self._fetch_raw_variable(variable_id, table_id=table_id)
-            return da.squeeze().drop_vars(
+            return _squeeze_keep_simulation(da).drop_vars(
                 [
                     "lakemask",
                     "landmask",
@@ -759,7 +760,7 @@ class shock_XMY:
                         raw_first.centered_year.values.ravel(),
                     )
                 )
-            first_var = raw_first.squeeze().drop_vars(
+            first_var = _squeeze_keep_simulation(raw_first).drop_vars(
                 [
                     "lakemask",
                     "landmask",
@@ -1869,7 +1870,7 @@ class persistence_XMY:
             """Fetch a single variable and clean coordinate cruft."""
             self._vprint(f"  Fetching {variable_id} ({table_id})...")
             da = self._fetch_raw_variable(variable_id, table_id=table_id)
-            return da.squeeze().drop_vars(
+            return _squeeze_keep_simulation(da).drop_vars(
                 [
                     "lakemask",
                     "landmask",
@@ -1895,7 +1896,7 @@ class persistence_XMY:
                         raw_first.centered_year.values.ravel(),
                     )
                 )
-            first_var = raw_first.squeeze().drop_vars(
+            first_var = _squeeze_keep_simulation(raw_first).drop_vars(
                 [
                     "lakemask",
                     "landmask",
