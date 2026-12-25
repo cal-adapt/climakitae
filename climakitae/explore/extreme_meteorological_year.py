@@ -14,7 +14,7 @@ from scipy import optimize
 from timezonefinder import TimezoneFinder
 from tqdm.auto import tqdm  # Progress bar
 
-from climakitae.core.constants import UNSET
+from climakitae.core.constants import UNSET, LAST_HOUR_OF_FEB
 
 from climakitae.core.data_export import write_tmy_file
 from climakitae.new_core.user_interface import ClimateData
@@ -202,7 +202,7 @@ def reformatted_time_coordinate(picked):
     # the date Feb 29 00 will be selected without this correction. But we want
     # the date Mar 01 00 for hour 1417 no matter the year, so we add 1 day to
     # the selected date  if the year is a leap year and the hour is 1417 or later.
-    is_leap_index = year_with_date.is_leap_year & (hoy > 1416)
+    is_leap_index = year_with_date.is_leap_year & (hoy > LAST_HOUR_OF_FEB)
     result = result + pd.to_timedelta(is_leap_index.astype(int), unit="D")
 
     return result.strftime("%Y-%m-%d %H:%M")

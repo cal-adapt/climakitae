@@ -202,3 +202,6 @@ MIN_BOOTSTRAP_SUCCESS_FRACTION = 0.9  # Share of bootstrap fits needed for a CI
 ONE_IN_X_PARALLEL_MIN_FITS = 2000  # Fits needed before n_workers="auto" uses a pool
 NUMERIC_PRECISION_DECIMAL_PLACES = 2  # Decimal places for numeric output formatting
 RETURN_VALUE_PRECISION = 5  # Decimal places for return value rounding
+
+# Constant for working with hourly no leap calendar in TMYs
+LAST_HOUR_OF_FEB = 59 * 24  # 1416
