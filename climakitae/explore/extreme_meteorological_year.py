@@ -224,10 +224,12 @@ def get_local_time_coordinate(time, offset_hours):
 
     Returns
     -------
-    pd.Series
+    xr.DataArray
     """
     if ((time.dt.month == 2) & (time.dt.day == 29)).any():
         raise ValueError("Time axis should not contain leap days.")
+
+    time_attrs = time.attrs
 
     delta = pd.Timedelta(hours=offset_hours)
 
@@ -261,37 +263,11 @@ def get_local_time_coordinate(time, offset_hours):
             "second": shifted_ref.dt.second,
         }
     )
-    ref_year_int = 1900
-    ref_year_array = np.where(t, ref_year_int, ref_year_int)
-    ref_time = pd.to_datetime(
-        {
-            "year": ref_year_array,
-            "month": t.month,
-            "day": t.day,
-            "hour": t.hour,
-            "minute": t.minute,
-            "second": t.second,
-        }
-    )
-    # shifted_ref gives you the shifted date but assigned to the reference no-leap year
-    shifted_ref = ref_time + delta
 
-    # Track year rollovers caused by the offset (e.g., 2001-01-01 - 8h -> 2000-12-31)
-    year_shift = shifted_ref.apply(lambda x: x.year - ref_year_int).to_numpy()
+    local_time_da = xr.DataArray(local_time, dims=["time"], coords={"time": local_time})
+    local_time_da.assign_attrs(time_attrs)
 
-    # Now use the correct year
-    local_time = pd.to_datetime(
-        {
-            "year": orig_year + year_shift,
-            "month": shifted_ref.apply(lambda x: x.month),
-            "day": shifted_ref.apply(lambda x: x.day),
-            "hour": shifted_ref.apply(lambda x: x.hour),
-            "minute": shifted_ref.apply(lambda x: x.minute),
-            "second": shifted_ref.apply(lambda x: x.second),
-        }
-    )
-
-    return local_time
+    return local_time_da
 
 
 class shock_XMY:
@@ -1821,6 +1797,7 @@ class persistence_XMY:
         offset_hours = self._get_utc_offset_hours()
         local_time = get_local_time_coordinate(data["time"], offset_hours)
         data = data.assign_coords(time=local_time)
+        data.attrs["timezone"] = self._timezone_name
 
         # Get desired time slice in local time. In the warming level case there may be
         # some missing hours at the end of the timeseries; that will be addressed
