@@ -125,6 +125,24 @@ class TestGetLocalTimeCoordinate:
         with pytest.raises(ValueError, match="Time axis should not contain leap days."):
             get_local_time_coordinate(time_da, offset_hours=-5)
 
+    def test_timezone_attr_saved(self):
+        """Check that the timezone attribute is populated."""
+        time_da = _make_np_time_da(
+            "2019-12-30T00:00:00",
+            "2021-01-05T00:00:00",
+            np.timedelta64(6, "h"),
+        )
+
+        result = get_local_time_coordinate(time_da, offset_hours=6)
+        assert "timezone" in result.attrs
+        assert result.attrs["timezone"] == "+6"
+
+        result = get_local_time_coordinate(
+            time_da, offset_hours=-8, timezone_name="Los Angeles"
+        )
+        assert "timezone" in result.attrs
+        assert result.attrs["timezone"] == "Los Angeles"
+
 
 class TestFunctionsForXMY:
     """Test the general functions that are not part of the shock_XMY class."""
