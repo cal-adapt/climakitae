@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from climakitae.core.constants import _NEW_ATTRS_KEY
@@ -169,3 +170,27 @@ class TestMetricCalcExecuteOneInX:
         assert isinstance(result, list)
         assert len(result) == 1
         assert isinstance(result[0], xr.Dataset)
+
+    @pytest.mark.parametrize(
+        "extra_config",
+        [{}, {"event_duration": (3, "day")}],
+        ids=["default_options", "event_duration_set"],
+    )
+    def test_execute_one_in_x_result_writes_netcdf(
+        self, one_in_x_da_with_sim, tmp_path, extra_config
+    ):
+        """Test that the 1-in-X result has no attribute that netCDF rejects."""
+        processor = MetricCalc(
+            {
+                "one_in_x": {
+                    "return_periods": [10],
+                    "goodness_of_fit_test": False,
+                    **extra_config,
+                }
+            }
+        )
+
+        result = processor.execute(one_in_x_da_with_sim, context={})
+        result.to_netcdf(tmp_path / "one_in_x.nc")
+
+        assert (tmp_path / "one_in_x.nc").exists()

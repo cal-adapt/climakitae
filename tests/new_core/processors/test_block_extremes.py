@@ -889,7 +889,7 @@ class TestSetBlockMaximaAttributes:
         assert result.attrs["timeseries_type"] == "block max series"
 
     def test_set_attributes_minimal(self, sample_gridded_dataset):
-        """Test setting minimal attributes with None values."""
+        """Test that UNSET options are omitted from the attributes."""
         # First extract block maxima
         bms = _extract_block_extremes_vectorized(
             sample_gridded_dataset, extremes_type="min", block_size=1
@@ -904,9 +904,9 @@ class TestSetBlockMaximaAttributes:
             block_size=1,
         )
 
-        assert result.attrs["duration"] == UNSET
-        assert result.attrs["groupby"] == UNSET
-        assert result.attrs["grouped_duration"] == UNSET
+        assert "duration" not in result.attrs
+        assert "groupby" not in result.attrs
+        assert "grouped_duration" not in result.attrs
         assert result.attrs["extreme_value_extraction_method"] == "block maxima"
         assert result.attrs["block_size"] == "1 year"
         assert result.attrs["timeseries_type"] == "block min series"
