@@ -16,13 +16,220 @@ from scipy.optimize import OptimizeWarning
 
 from climakitae.core.constants import UNSET
 from climakitae.explore.extreme_meteorological_year import (
+    reformatted_time_coordinate,
+    get_local_time_coordinate,
     persistence_XMY,
     persistence_get_top_hours,
 )
 
 
+def _make_picked(years, hours_of_year):
+    """Helper to build a test data array matching the expected coords for testing
+    reformatted_time_coordinate()."""
+    return xr.DataArray(
+        data=np.zeros(len(years)),
+        coords={
+            "year": ("time", np.array(years)),
+            "hour_of_year": ("time", np.array(hours_of_year)),
+        },
+        dims=["time"],
+    )
+
+
+def _expected_non_leap_hours(start_year: int, end_year: int) -> pd.DatetimeIndex:
+    """Return an hourly reference year with no hours during leap day."""
+    idx = pd.date_range(
+        start=f"{start_year}-01-01 00:00:00",
+        end=f"{end_year}-12-31 23:00:00",
+        freq="h",
+    )
+    return idx[~((idx.month == 2) & (idx.day == 29))]
+
+
+def _make_np_time_da(start: str, end: str, step: np.timedelta64) -> xr.DataArray:
+    """Generate an hourly time series with no leap day timestamps in numpy datetime64 format."""
+    start_dt = np.datetime64(start, "ns")
+    end_dt = np.datetime64(end, "ns")
+    values = np.arange(start_dt, end_dt, step, dtype="datetime64[ns]")
+    test_array = xr.DataArray(values, dims=["time"], coords={"time": values})
+    test_array = test_array.sel(
+        time=~((test_array.time.dt.month == 2) & (test_array.time.dt.day == 29))
+    )
+    return test_array
+
+
+class TestGetLocalTimeCoordinate:
+
+    @pytest.mark.parametrize("offset_hours", [-12, -8, -5, 0, 1, 5, 12])
+    @pytest.mark.parametrize("year", [1996, 2000, 2004, 2020, 2024])
+    def test_no_feb_29_in_returned_series_numpy_datetimes(self, offset_hours, year):
+        """Feb 29 must never appear in the shifted time axis."""
+        time_da = _make_np_time_da(
+            f"{year}-02-26T00:00:00",
+            f"{year}-03-03T00:00:00",
+            np.timedelta64(6, "h"),
+        )
+
+        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
+
+        feb_29_mask = (result.time.dt.month == 2) & (result.time.dt.day == 29)
+        assert (
+            not feb_29_mask.any()
+        ), f"Found Feb 29 for year={year}, offset={offset_hours}"
+
+    @pytest.mark.parametrize("offset_hours", [-8, -5, 0, 3, 9])
+    def test_dates_always_increasing_with_numpy_datetimes(self, offset_hours):
+        """Returned timestamps must stay strictly increasing."""
+        time_da = _make_np_time_da(
+            "2019-12-30T00:00:00",
+            "2021-01-05T00:00:00",
+            np.timedelta64(6, "h"),
+        )
+        assert np.issubdtype(time_da.values.dtype, np.datetime64)
+
+        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
+        dt = pd.to_datetime(result)
+
+        assert dt.is_monotonic_increasing
+        diffs = dt.diff().dropna()
+        assert (diffs > pd.Timedelta(0)).all()
+
+    @pytest.mark.parametrize("offset_hours", [-8, -5, 1, 2])
+    def test_no_daylight_savings_offset_with_numpy_datetimes(self, offset_hours):
+        """There should be no time changes due to DST transitions."""
+        time_da = _make_np_time_da(
+            "2023-03-01T00:00:00",
+            "2023-11-30T00:00:00",
+            np.timedelta64(1, "h"),
+        )
+        assert np.issubdtype(time_da.values.dtype, np.datetime64)
+
+        raw_series = pd.Series(pd.DatetimeIndex(time_da.values))
+        input_diffs = raw_series.diff().dropna()
+
+        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
+        dt = pd.Series(pd.DatetimeIndex(result.time.values))
+        result_diffs = dt.diff().dropna()
+
+        pd.testing.assert_series_equal(result_diffs, input_diffs, check_dtype=False)
+        assert (dt - raw_series == pd.Timedelta(hours=offset_hours)).all()
+
+    def test_explicit_feb_29_numpy_datetime_input_has_no_feb_29_output(self):
+        """Explicit Feb 29 inputs should raise an error."""
+        values = np.array(
+            ["2020-02-28T18:00:00", "2020-02-29T00:00:00", "2020-03-01T00:00:00"],
+            dtype="datetime64[ns]",
+        )
+        time_da = xr.DataArray(values, dims=["time"], coords={"time": values})
+
+        with pytest.raises(ValueError, match="Time axis should not contain leap days."):
+            get_local_time_coordinate(time_da, offset_hours=-5)
+
+    def test_timezone_attr_saved(self):
+        """Check that the timezone attribute is populated."""
+        time_da = _make_np_time_da(
+            "2019-12-30T00:00:00",
+            "2021-01-05T00:00:00",
+            np.timedelta64(6, "h"),
+        )
+
+        result = get_local_time_coordinate(time_da, offset_hours=6)
+        assert "timezone" in result.attrs
+        assert result.attrs["timezone"] == "+6"
+
+        result = get_local_time_coordinate(
+            time_da, offset_hours=-8, timezone_name="Los Angeles"
+        )
+        assert "timezone" in result.attrs
+        assert result.attrs["timezone"] == "Los Angeles"
+
+
 class TestFunctionsForXMY:
     """Test the general functions that are not part of the shock_XMY class."""
+
+    def test_reformatted_time_coordinate_leap_year_skips_feb_29_boundary(self):
+        """Verify exact hour transition from Feb 28 23:00 to Mar 01 00:00 in a leap year."""
+        picked = _make_picked(
+            years=[2024, 2024, 2024, 2024],
+            hours_of_year=[1415, 1416, 1417, 1418],
+        )
+        result = reformatted_time_coordinate(picked)
+
+        expected = pd.Index(
+            [
+                "2024-02-28 22:00",
+                "2024-02-28 23:00",  # Hour 1416
+                "2024-03-01 00:00",  # Hour 1417 (shifted past Feb 29)
+                "2024-03-01 01:00",  # Hour 1418
+            ]
+        )
+        pd.testing.assert_index_equal(result, expected)
+
+    def test_reformatted_time_coordinate_leap_year_end_of_year(self):
+        """Verify hour 8760 lands on Dec 31 23:00 even in a leap year."""
+        picked = _make_picked(years=[2020, 2024], hours_of_year=[8760, 8760])
+        result = reformatted_time_coordinate(picked)
+
+        expected = pd.Index(
+            [
+                "2020-12-31 23:00",
+                "2024-12-31 23:00",
+            ]
+        )
+        pd.testing.assert_index_equal(result, expected)
+
+    def test_reformatted_time_coordinate_non_leap_year_unaffected(self):
+        """Verify non-leap years (including 1900/2100 century exceptions) are not shifted."""
+        picked = _make_picked(
+            years=[2023, 2023, 2100, 2100],
+            hours_of_year=[1416, 1417, 1417, 8760],
+        )
+        result = reformatted_time_coordinate(picked)
+
+        expected = pd.Index(
+            [
+                "2023-02-28 23:00",
+                "2023-03-01 00:00",
+                "2100-03-01 00:00",  # 2100 is divisible by 100 but not 400 -> not a leap year
+                "2100-12-31 23:00",
+            ]
+        )
+        pd.testing.assert_index_equal(result, expected)
+
+    @pytest.mark.parametrize("year", [2000, 2020, 2024, 2028])
+    def test_reformatted_time_coordinate_full_leap_year_never_contains_feb_29(
+        self, year
+    ):
+        """Check all 8,760 hours of a leap year for invalid date."""
+        hours = np.arange(1, 8761)
+        years = np.full(8760, year)
+        picked = _make_picked(years, hours)
+
+        result = reformatted_time_coordinate(picked)
+
+        assert len(result) == 8760
+        assert not any("02-29" in ts for ts in result), f"Found Feb 29 in year {year}"
+        assert result[0] == f"{year}-01-01 00:00"
+        assert result[-1] == f"{year}-12-31 23:00"
+
+    def test_reformatted_time_coordinate_mixed_leap_and_non_leap_years(self):
+        """Ensure the boolean mask applies row-by-row in a mixed array."""
+        picked = _make_picked(
+            years=[2023, 2024, 2024, 2025, 2000],
+            hours_of_year=[1417, 1416, 1417, 1417, 1417],
+        )
+        result = reformatted_time_coordinate(picked)
+
+        expected = pd.Index(
+            [
+                "2023-03-01 00:00",  # Non-leap
+                "2024-02-28 23:00",  # Leap, before cutoff
+                "2024-03-01 00:00",  # Leap, shifted
+                "2025-03-01 00:00",  # Non-leap
+                "2000-03-01 00:00",  # Divisible by 400 -> leap, shifted
+            ]
+        )
+        pd.testing.assert_index_equal(result, expected)
 
     def test_persistence_get_top_hours_format(self):
         """Check top hours dataframe format."""
@@ -434,6 +641,110 @@ class TestXMYClass:
         assert "time" in result.dims
         assert "simulation" in result.dims
         assert (result.simulation.values == xmy.simulations).all()
+
+    @pytest.mark.integration
+    def test_fetch_raw_variable_excludes_leap_days(self):
+        """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
+        # Example span containing leap years (2020 and 2024) and non-leap years
+        lat = 33.56
+        lon = -117.81
+        start_year = 1990
+        end_year = 2020
+        q = 0.9
+        xmy = persistence_XMY(
+            q=q,
+            start_year=start_year,
+            end_year=end_year,
+            latitude=lat,
+            longitude=lon,
+        )
+        result = xmy._fetch_raw_variable("t2", table_id="1hr")
+
+        assert "time" in result.coords, "Returned object must have a 'time' coordinate."
+
+        months = result.time.dt.month.values
+        days = result.time.dt.day.values
+        leap_day_mask = (months == 2) & (days == 29)
+
+        assert not np.any(
+            leap_day_mask
+        ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
+
+    @pytest.mark.integration
+    def test_fetch_raw_variable_with_gwl_excludes_leap_days(self):
+        """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
+        # Example span containing leap years (2020 and 2024) and non-leap years
+        lat = 33.56
+        lon = -117.81
+        warming_level = 2.0
+        q = 0.9
+        xmy = persistence_XMY(
+            q=q,
+            warming_level=warming_level,
+            latitude=lat,
+            longitude=lon,
+        )
+        result = xmy._fetch_raw_variable("t2", table_id="1hr")
+
+        assert "time" in result.coords, "Returned object must have a 'time' coordinate."
+
+        months = result.time.dt.month.values
+        days = result.time.dt.day.values
+        leap_day_mask = (months == 2) & (days == 29)
+
+        assert not np.any(
+            leap_day_mask
+        ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
+
+    @pytest.mark.integration
+    def test_fetch_raw_variable_contains_all_non_leap_hourly_timestamps(self):
+        """Ensure every non-leap hour in the year range is present (365 * 24 per year)."""
+        lat = 33.56
+        lon = -117.81
+        start_year = 1990
+        end_year = 2020
+        q = 0.9
+        xmy = persistence_XMY(
+            q=q,
+            start_year=start_year,
+            end_year=end_year,
+            latitude=lat,
+            longitude=lon,
+        )
+        result = xmy._fetch_raw_variable("t2", table_id="1hr")
+
+        years = np.unique(result.time.dt.year.values)
+        start_year, end_year = int(years.min()), int(years.max())
+
+        actual_tuples = set(
+            zip(
+                result.time.dt.year.values.tolist(),
+                result.time.dt.month.values.tolist(),
+                result.time.dt.day.values.tolist(),
+                result.time.dt.hour.values.tolist(),
+            )
+        )
+
+        expected_index = _expected_non_leap_hours(start_year, end_year)
+        expected_tuples = set(
+            zip(
+                expected_index.year.tolist(),
+                expected_index.month.tolist(),
+                expected_index.day.tolist(),
+                expected_index.hour.tolist(),
+            )
+        )
+
+        missing = expected_tuples - actual_tuples
+        extra = actual_tuples - expected_tuples
+
+        assert (
+            not missing
+        ), f"Missing {len(missing)} non-leap hourly timestamps (e.g., {sorted(missing)[:5]})."
+        assert (
+            not extra
+        ), f"Found {len(extra)} unexpected timestamps (e.g., {sorted(extra)[:5]})."
+        assert len(result.time) == len(years) * 365 * 24
 
     def test__fetch_raw_variable_warming_level(self):
         """Fetch a single variable via _fetch_raw_variable (warming level mode)."""

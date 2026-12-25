@@ -14,7 +14,7 @@ from scipy import optimize
 from timezonefinder import TimezoneFinder
 from tqdm.auto import tqdm  # Progress bar
 
-from climakitae.core.constants import UNSET
+from climakitae.core.constants import UNSET, LAST_HOUR_OF_FEB
 
 from climakitae.core.data_export import write_tmy_file
 from climakitae.new_core.user_interface import ClimateData
@@ -177,6 +177,100 @@ def generate_candidate_months(
     top_df = pd.DataFrame(results)
 
     return top_df
+
+
+def reformatted_time_coordinate(picked):
+    """Transform a time coordinate array into a formatted Pandas Index.
+    Ensure that leap days are skipped.
+
+    Parameters
+    ----------
+    picked: xr.DataArray
+
+    Returns
+    -------
+    pd.Index
+    """
+    step = pd.Timedelta(hours=1)
+    years = picked.coords["year"].values
+    hoy = picked.coords["hour_of_year"].values
+    year_with_date = pd.to_datetime([f"{y}-01-01" for y in years])
+    result = year_with_date + (hoy - 1) * step
+    # Create an index to flag whether hour belongs to a leap year
+    # and occurs after the leap day (no leap days in our model calendar).
+    # Explaining further: If the picked hour is 1417 and year is a leap year,
+    # the date Feb 29 00 will be selected without this correction. But we want
+    # the date Mar 01 00 for hour 1417 no matter the year, so we add 1 day to
+    # the selected date  if the year is a leap year and the hour is 1417 or later.
+    is_leap_index = year_with_date.is_leap_year & (hoy > LAST_HOUR_OF_FEB)
+    result = result + pd.to_timedelta(is_leap_index.astype(int), unit="D")
+
+    return result.strftime("%Y-%m-%d %H:%M")
+
+
+def get_local_time_coordinate(time, offset_hours, timezone_name=UNSET):
+    """Use offset hours to shift a time axis (i.e. shift UTC to local time).
+
+    This is a little complicated because we want to use a cached offset to avoid
+    repeated CSV reads (from the convert_to_local_time processor) and we want
+    to work in a no-leap calendar.
+
+    Parameters
+    ----------
+    time: xr.DataArray
+        The time axis data
+    offset_hours: int
+        The number of hours by which to shift the time.
+
+    Returns
+    -------
+    xr.DataArray
+    """
+    if ((time.dt.month == 2) & (time.dt.day == 29)).any():
+        raise ValueError("Time axis should not contain leap days.")
+
+    time_attrs = time.attrs
+
+    delta = pd.Timedelta(hours=offset_hours)
+
+    t = pd.DatetimeIndex(time.values)
+    orig_year = t.year.to_numpy()
+
+    # Map onto a non-leap reference year so shifting never lands on Feb 29
+    ref_year_int = 1900
+    ref_time = pd.to_datetime(
+        {
+            "year": np.full(len(t), ref_year_int),
+            "month": t.month,
+            "day": t.day,
+            "hour": t.hour,
+            "minute": t.minute,
+            "second": t.second,
+        }
+    )
+    shifted_ref = ref_time + delta
+
+    # Track year rollovers caused by the offset (e.g., 2001-01-01 - 8h -> 2000-12-31)
+    year_shift = (shifted_ref.dt.year - ref_year_int).to_numpy()
+
+    local_time = pd.to_datetime(
+        {
+            "year": orig_year + year_shift,
+            "month": shifted_ref.dt.month,
+            "day": shifted_ref.dt.day,
+            "hour": shifted_ref.dt.hour,
+            "minute": shifted_ref.dt.minute,
+            "second": shifted_ref.dt.second,
+        }
+    )
+
+    local_time_da = xr.DataArray(local_time, dims=["time"], coords={"time": local_time})
+    local_time_da = local_time_da.assign_attrs(time_attrs)
+    if timezone_name is UNSET:
+        timezone_name = f"{offset_hours:+}"
+    local_time_da.attrs["timezone"] = timezone_name
+
+    return local_time_da
 
 
 class shock_XMY:
@@ -1622,6 +1716,9 @@ class persistence_XMY:
 
         processes = {
             "clip": (self.stn_lat, self.stn_lon),
+            # Leap days are dropped automatically by the warming levels processor.
+            # Setting this explicitly for time-based loads for consistency.
+            "drop_leap_days": "yes",
         }
 
         if self.warming_level is not UNSET:
@@ -1699,12 +1796,16 @@ class persistence_XMY:
             data = data.sel(simulation=matched_cd_sims)
             data["simulation"] = [sim_mapping[s] for s in matched_cd_sims]
 
-        # Work in local time (cached offset avoids repeated CSV reads)
+        # Now shifting the data from UTC to local time.
         offset_hours = self._get_utc_offset_hours()
-        data["time"] = data.time + pd.Timedelta(hours=offset_hours)
-        data.attrs["timezone"] = self._timezone_name
+        local_time = get_local_time_coordinate(
+            data["time"], offset_hours, self._timezone_name
+        )
+        data = data.assign_coords(time=local_time)
 
-        # Get desired time slice in local time
+        # Get desired time slice in local time. In the warming level case there may be
+        # some missing hours at the end of the timeseries; that will be addressed
+        # later in analysis.
         data = data.sel(
             {"time": slice(f"{self.start_year}-01-01-00", f"{self.end_year}-12-31-23")}
         )
@@ -1826,13 +1927,6 @@ class persistence_XMY:
         year_values = ds_2d.year.values  # ascending years available in the data
 
         xmy_df_all = {}
-
-        def reformatted_time_coordinate(picked):
-            step = pd.Timedelta(hours=1)
-            years = picked.coords["year"].values
-            hoy = picked.coords["hour_of_year"].values
-            result = pd.to_datetime([f"{y}-01-01" for y in years]) + (hoy - 1) * step
-            return result.strftime("%Y-%m-%d %H:%M")
 
         for sim in ds_2d.simulation.values:
             print(f"Calculating persistence XMY for simulation: {sim}")
