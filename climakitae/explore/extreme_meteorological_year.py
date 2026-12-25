@@ -236,6 +236,32 @@ def get_local_time_coordinate(time, offset_hours):
 
     # Map onto a non-leap reference year so shifting never lands on Feb 29
     ref_year_int = 1900
+    ref_time = pd.to_datetime(
+        {
+            "year": np.full(len(t), ref_year_int),
+            "month": t.month,
+            "day": t.day,
+            "hour": t.hour,
+            "minute": t.minute,
+            "second": t.second,
+        }
+    )
+    shifted_ref = ref_time + delta
+
+    # Track year rollovers caused by the offset (e.g., 2001-01-01 - 8h -> 2000-12-31)
+    year_shift = (shifted_ref.dt.year - ref_year_int).to_numpy()
+
+    local_time = pd.to_datetime(
+        {
+            "year": orig_year + year_shift,
+            "month": shifted_ref.dt.month,
+            "day": shifted_ref.dt.day,
+            "hour": shifted_ref.dt.hour,
+            "minute": shifted_ref.dt.minute,
+            "second": shifted_ref.dt.second,
+        }
+    )
+    ref_year_int = 1900
     ref_year_array = np.where(t, ref_year_int, ref_year_int)
     ref_time = pd.to_datetime(
         {
