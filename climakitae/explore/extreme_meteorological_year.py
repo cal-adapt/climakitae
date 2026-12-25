@@ -211,7 +211,7 @@ def reformatted_time_coordinate(picked):
 def get_local_time_coordinate(time, offset_hours):
     """Use offset hours to shift a time axis (i.e. shift UTC to local time).
 
-    This is a little complicated because we want to used a cached offset to avoid
+    This is a little complicated because we want to use a cached offset to avoid
     repeated CSV reads (from the convert_to_local_time processor) and we want
     to work in a no-leap calendar.
 
