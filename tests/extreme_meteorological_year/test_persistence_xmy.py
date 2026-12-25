@@ -71,9 +71,8 @@ class TestGetLocalTimeCoordinate:
         )
 
         result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
-        dt = pd.to_datetime(result)
 
-        feb_29_mask = (dt.dt.month == 2) & (dt.dt.day == 29)
+        feb_29_mask = (result.time.dt.month == 2) & (result.time.dt.day == 29)
         assert (
             not feb_29_mask.any()
         ), f"Found Feb 29 for year={year}, offset={offset_hours}"
@@ -106,13 +105,13 @@ class TestGetLocalTimeCoordinate:
         assert np.issubdtype(time_da.values.dtype, np.datetime64)
 
         raw_series = pd.Series(pd.DatetimeIndex(time_da.values))
-        input_diffs = raw_series.diff().dropna().reset_index(drop=True)
+        input_diffs = raw_series.diff().dropna()
 
         result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
-        dt = pd.to_datetime(result)
-        result_diffs = dt.diff().dropna().reset_index(drop=True)
+        dt = pd.Series(pd.DatetimeIndex(result.time.values))
+        result_diffs = dt.diff().dropna()
 
-        pd.testing.assert_series_equal(result_diffs, input_diffs)
+        pd.testing.assert_series_equal(result_diffs, input_diffs, check_dtype=False)
         assert (dt - raw_series == pd.Timedelta(hours=offset_hours)).all()
 
     def test_explicit_feb_29_numpy_datetime_input_has_no_feb_29_output(self):
