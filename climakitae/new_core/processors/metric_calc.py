@@ -2123,6 +2123,10 @@ class MetricCalc(DataProcessor):
                     "conf_int_upper_limit": conf_int_upper_limit,
                 }
             )
+            # Return levels and their bounds have the measured variable's units.
+            if "units" in data_array.attrs:
+                for name in result.data_vars:
+                    result[name].attrs["units"] = data_array.attrs["units"]
         elif self.return_values is not UNSET:
             result = xr.Dataset(
                 {
@@ -2137,8 +2141,22 @@ class MetricCalc(DataProcessor):
                 }
             )
 
+            # The fit can carry over the input units, even for probabilities.
+            for name in (
+                "return_periods",
+                "conf_int_period_lower_limit",
+                "conf_int_period_upper_limit",
+            ):
+                result[name].attrs["units"] = "year"
+            for name in (
+                "return_probabilities",
+                "conf_int_prob_lower_limit",
+                "conf_int_prob_upper_limit",
+            ):
+                result[name].attrs["units"] = "1"
+
         if p_vals is not None:
-            result["p_values"] = p_vals
+            result["p_values"] = p_vals.assign_attrs(units="1")
 
         # Add attributes
         result.attrs.update(

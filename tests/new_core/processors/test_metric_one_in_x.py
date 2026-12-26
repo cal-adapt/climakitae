@@ -906,6 +906,8 @@ class TestMetricCalcHelperMethods:
             },
         )
 
+        p_vals.attrs["units"] = "degC"
+        data_array.attrs["units"] = "degC"
         result = processor._create_one_in_x_result_dataset(
             ret_vals, ci_lower, ci_upper, p_vals, data_array
         )
@@ -914,7 +916,11 @@ class TestMetricCalcHelperMethods:
         assert "return_values" in result.data_vars
         assert "conf_int_lower_limit" in result.data_vars
         assert "conf_int_upper_limit" in result.data_vars
-        assert "p_values" in result.data_vars
+        assert result["p_values"].attrs["units"] == "1"
+        assert result["return_values"].attrs["units"] == "degC"
+        assert result["conf_int_lower_limit"].attrs["units"] == "degC"
+        assert result["conf_int_upper_limit"].attrs["units"] == "degC"
+        assert p_vals.attrs["units"] == "degC"
         assert "groupby" in result.attrs
         assert "fitted_distr" in result.attrs
         assert result.attrs["fitted_distr"] == "gev"
@@ -1013,6 +1019,8 @@ class TestMetricCalcHelperMethods:
             },
         )
 
+        for array in (ret_vals, ci_lower, ci_upper, data_array):
+            array.attrs["units"] = "degC"
         result = processor._create_one_in_x_result_dataset(
             ret_vals, ci_lower, ci_upper, None, data_array
         )
@@ -1021,6 +1029,19 @@ class TestMetricCalcHelperMethods:
         assert "return_periods" in result.data_vars
         assert "conf_int_period_lower_limit" in result.data_vars
         assert "conf_int_period_upper_limit" in result.data_vars
+        for name in (
+            "return_periods",
+            "conf_int_period_lower_limit",
+            "conf_int_period_upper_limit",
+        ):
+            assert result[name].attrs["units"] == "year"
+        for name in (
+            "return_probabilities",
+            "conf_int_prob_lower_limit",
+            "conf_int_prob_upper_limit",
+        ):
+            assert result[name].attrs["units"] == "1"
+        assert ret_vals.attrs["units"] == "degC"
         assert np.isinf(result.return_probabilities.sel(one_in_x=50))
         assert np.isinf(result.conf_int_prob_upper_limit.sel(one_in_x=10))
         assert np.isnan(result.conf_int_prob_lower_limit.sel(one_in_x=50))
@@ -1271,6 +1292,8 @@ class TestMetricCalcCalculateOneInXSingle:
         result = processor._calculate_one_in_x_single(data)
 
         assert "return_periods" in result.data_vars
+        assert result.return_periods.attrs["units"] == "year"
+        assert result.return_probabilities.attrs["units"] == "1"
         assert result.coords["one_in_x"].attrs["long_name"] == "return value"
         assert "units" not in result.coords["one_in_x"].attrs
         np.testing.assert_array_equal(result.coords["one_in_x"].values, [20.0, 30.0])
