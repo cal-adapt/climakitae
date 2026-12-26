@@ -1232,6 +1232,37 @@ class TestMetricCalcCalculateOneInXSingle:
         assert "return_values" in result.data_vars
         assert "one_in_x" in result.dims
 
+    @pytest.mark.parametrize(
+        "params, outputs",
+        [
+            ({"return_periods": [2, 10]}, {"return_values"}),
+            ({"return_values": [35, 40]}, {"return_periods", "return_probabilities"}),
+        ],
+    )
+    def test_one_in_x_multiple_variables(self, one_in_x_da_with_sim, params, outputs):
+        """Each input gets its own outputs even without optional statistics."""
+        data = one_in_x_da_with_sim.isel(sim=[0], lat=0, lon=0, drop=True)
+        ds = xr.Dataset({"hot": data, "cool": data - 2})
+        processor = MetricCalc(
+            {
+                "one_in_x": {
+                    **params,
+                    "distribution": "gumbel",
+                    "goodness_of_fit_test": False,
+                }
+            }
+        )
+
+        result = processor._calculate_one_in_x_single(ds)
+
+        assert set(result.data_vars) == {
+            f"{var}_{output}" for var in ds for output in outputs
+        }
+        for var in ds:
+            expected = processor._calculate_one_in_x_single(ds[var])
+            for output in outputs:
+                xr.testing.assert_allclose(result[f"{var}_{output}"], expected[output])
+
     def test_one_in_x_with_dataarray_input(self, one_in_x_da_with_sim):
         """Test _calculate_one_in_x_single with DataArray input."""
         processor = MetricCalc(

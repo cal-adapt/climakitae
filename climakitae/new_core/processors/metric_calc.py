@@ -839,27 +839,11 @@ class MetricCalc(DataProcessor):
                 for var_name in var_names:
                     logger.info("Processing variable: %s", var_name)
                     var_result = self._calculate_one_in_x_single(data[var_name])
-                    # Rename variables to include source variable name
-                    if self.return_periods is not UNSET:
-                        var_result = var_result.rename(
-                            {
-                                "return_values": f"{var_name}_return_values",
-                                "conf_int_lower_limit": f"{var_name}_conf_int_lower_limit",
-                                "conf_int_upper_limit": f"{var_name}_conf_int_upper_limit",
-                                "p_values": f"{var_name}_p_values",
-                            }
-                        )
-                    else:
-                        var_result = var_result.rename(
-                            {
-                                "return_periods": f"{var_name}_return_periods",
-                                "conf_int_period_lower_limit": f"{var_name}_conf_int_period_lower_limit",
-                                "conf_int_period_upper_limit": f"{var_name}_conf_int_period_upper_limit",
-                                "conf_int_prob_lower_limit": f"{var_name}_conf_int_prob_lower_limit",
-                                "conf_int_prob_upper_limit": f"{var_name}_conf_int_prob_upper_limit",
-                                "p_values": f"{var_name}_p_values",
-                            }
-                        )
+                    # Only rename statistics that were requested. Coordinates
+                    # such as one_in_x stay shared across input variables.
+                    var_result = var_result.rename_vars(
+                        {name: f"{var_name}_{name}" for name in var_result.data_vars}
+                    )
                     results.append(var_result)
 
                 # Merge all results into a single dataset
