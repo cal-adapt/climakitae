@@ -140,6 +140,30 @@ class TestExportFunctions:
 
         mock_open.assert_called()
 
+    @pytest.mark.parametrize(
+        "filename, file_format, writer, expected",
+        [
+            ("run.v2/heat.1.5C", "NetCDF", "_export_to_netcdf", "run.v2/heat.1.5C.nc"),
+            ("./ensemble.v2.NC", "NetCDF", "_export_to_netcdf", "./ensemble.v2.nc"),
+            ("a.b/rain.v3.csv.gz", "CSV", "_export_to_csv", "a.b/rain.v3.csv.gz"),
+            ("a.b/rain.v3.csv", "CSV", "_export_to_csv", "a.b/rain.v3.csv.gz"),
+            ("run.v1/heat.2.zarr", "Zarr", "_export_to_zarr", "run.v1/heat.2.zarr"),
+        ],
+    )
+    def test_dotted_export_paths(
+        self, test_array, filename, file_format, writer, expected
+    ):
+        with patch.object(export, writer) as write:
+            export.export(test_array, filename, file_format)
+        write.assert_called_once()
+        assert write.call_args.args[1] == expected
+
+    @pytest.mark.parametrize("suffix", ["", ".zarr"])
+    @patch("shutil.rmtree")
+    def test_remove_dotted_zarr(self, mock_remove, suffix):
+        export.remove_zarr(f"run.v1/heat.1.5C{suffix}")
+        mock_remove.assert_called_once_with("run.v1/heat.1.5C.zarr")
+
     @patch("shutil.rmtree")
     def test_remove_zarr(self, mock_remove):
         fake_file = xr.Dataset()

@@ -49,9 +49,7 @@ def remove_zarr(filename: str):
                 " for your file name."
             )
         )
-    filename = filename.split(".")[0]
-
-    dir_path = filename + ".zarr"
+    dir_path = filename if filename.endswith(".zarr") else filename + ".zarr"
 
     try:
         shutil.rmtree(dir_path)
@@ -929,7 +927,11 @@ def export(
                 " for your file name."
             )
         )
-    filename = filename.split(".")[0]
+    # Keep dots in directory names and labels such as "warming_1.5C".
+    for extension in (".csv.gz", ".zarr", ".csv", ".nc"):
+        if filename.lower().endswith(extension):
+            filename = filename[: -len(extension)]
+            break
 
     req_format = format.lower()
 
