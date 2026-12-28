@@ -91,6 +91,13 @@ Valid season codes (climatological):
 - **JJA** — June, July, August (summer)
 - **SON** — September, October, November (fall)
 
+### Out-of-Range Dates
+
+For the `cadcat`, `renewable energy generation` and `sup3rcc` catalogs, a time slice is checked against the dates the requested data covers before any data is loaded:
+
+- **Entirely outside the available dates**: `.get()` logs a warning naming the available range and returns `None`.
+- **Partly outside**: `.get()` logs a warning and returns only the overlapping period.
+
 ## Code References
 
 | Method | Link to Code | Purpose |
@@ -112,6 +119,7 @@ from climakitae import ClimateData
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
@@ -128,6 +136,7 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
@@ -147,7 +156,8 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .variable_id("pr")
+    .institution_id("UCLA")
+    .variable_id("prec")
     .table_id("mon")
     .grid_label("d02")
     .processes({
@@ -166,6 +176,7 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
@@ -247,7 +258,8 @@ This is attached to `result.attrs["history"]` or similar in exported files.
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .variable_id("pr")
+    .institution_id("UCLA")
+    .variable_id("prec")
     .table_id("day")
     .grid_label("d03")
     .processes({
@@ -271,6 +283,7 @@ for year in years:
     datasets[year] = (ClimateData()
         .catalog("cadcat")
         .activity_id("WRF")
+        .institution_id("UCLA")
         .variable_id("t2max")
         .table_id("mon")
         .grid_label("d03")
@@ -285,6 +298,7 @@ for year in years:
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d02")
@@ -296,9 +310,9 @@ data = (ClimateData()
     })
     .get())
 
-# Now data contains only June-August data from 2010–2020
-# Group and compute anomalies
-anomaly = data.groupby("time.year").mean("time")
+# Compute summer means and subtract their mean over the selected years.
+summer_mean = data["t2max"].groupby("time.year").mean("time")
+anomaly = summer_mean - summer_mean.mean("year")
 ```
 
 ## See Also

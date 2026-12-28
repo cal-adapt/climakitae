@@ -11,7 +11,10 @@ from climakitae.core.constants import UNSET
 from climakitae.new_core.param_validation.abc_param_validation import (
     register_processor_validator,
 )
-from climakitae.new_core.param_validation.param_validation_tools import _coerce_to_dates
+from climakitae.new_core.param_validation.param_validation_tools import (
+    _coerce_to_dates,
+    _validate_option_keys,
+)
 
 # Module logger
 logger = logging.getLogger(__name__)
@@ -37,6 +40,8 @@ def validate_time_slice_param(value: tuple[Any, Any], **kwargs) -> bool:
         "validate_time_slice_param called with value=%s kwargs=%s", value, kwargs
     )
     if isinstance(value, dict):
+        if not _validate_option_keys(value, "time_slice", {"dates", "seasons"}):
+            return False
         time_slice = value.get("dates", None)
         season_filter = value.get("seasons", UNSET)
     else:
@@ -66,9 +71,18 @@ def validate_time_slice_param(value: tuple[Any, Any], **kwargs) -> bool:
                 return False
 
     try:
-        value = _coerce_to_dates(time_slice)
+        start, end = _coerce_to_dates(time_slice)
     except ValueError as e:
         msg = f"Invalid date-like values provided: {e}. Expected a tuple of two date-like values."
         logger.warning(msg)
         return False
+
+    if start > end:
+        msg = (
+            f"Time slice start ({start.date()}) is after its end ({end.date()}). "
+            "Please provide the time slice as (start, end)."
+        )
+        logger.warning(msg)
+        return False
+
     return True  # All parameters are valid
