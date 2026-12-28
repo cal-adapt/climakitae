@@ -86,11 +86,12 @@ The `new_core` module uses a **pipeline architecture** with layered responsibili
 cd = ClimateData(verbosity=0)
 cd.catalog("cadcat")                    # Set catalog
 cd.activity_id("WRF")                   # Set downscaling method
+cd.institution_id("UCLA")               # Select the WRF data provider
 cd.variable_id("t2max")                    # Set variable
 cd.experiment_id("ssp245")              # Set scenario
 cd.table_id("mon")                      # Set temporal resolution
 cd.grid_label("d03")                    # Set spatial resolution
-cd.processes({"clip": "Los Angeles"})   # Set processors
+cd.processes({"clip": "Los Angeles County"})  # Set processors
 cd.show_variable_id_options()              # Discover available variables
 data = cd.get()                         # Execute query, return xarray
 ```
@@ -380,16 +381,21 @@ The **Clip processor** is the primary tool for spatial subsetting. It extracts d
 ```python
 # ✅ EFFICIENT: Clip first, then aggregate
 data = (cd
+    .catalog("cadcat").activity_id("LOCA2").table_id("mon").grid_label("d03")
     .variable_id("tasmax")
     .processes({
-        "clip": "Los Angeles",
-        "time_slice": ("2030", "2060")
+        "clip": "Los Angeles County",
+        "time_slice": (2030, 2060)
     })
     .get())
 mean_temp = data["tasmax"].mean(dim=["lat", "lon"]).compute()
 
-# ❌ INEFFICIENT: Load all data then subset
-data = cd.variable_id("tasmax").get()
+# Alternative: subset the returned dataset by coordinates.
+data = (cd
+    .catalog("cadcat").activity_id("LOCA2").table_id("mon").grid_label("d03")
+    .variable_id("tasmax")
+    .processes({"time_slice": (2030, 2060)})
+    .get())
 clipped = data.sel(lat=slice(33.5, 35), lon=slice(-119, -117))
 mean_temp = clipped["tasmax"].mean().compute()
 ```
@@ -431,7 +437,6 @@ The **Export processor** writes climate data to disk in multiple formats optimiz
 - **NetCDF**: Standard scientific format with CF conventions (default)
 - **Zarr**: Cloud-optimized chunked storage for large datasets
 - **CSV**: Tabular format for time series and spreadsheet analysis
-- **GeoTIFF**: Raster format compatible with GIS software (QGIS, ArcGIS)
 
 **Key Features**:
 
@@ -450,10 +455,11 @@ The **Export processor** writes climate data to disk in multiple formats optimiz
 ```python
 # Simple NetCDF export
 data = (cd
+    .catalog("cadcat").activity_id("LOCA2").table_id("mon").grid_label("d03")
     .variable_id("tasmax")
     .processes({
         "time_slice": ("2030-01-01", "2060-12-31"),
-        "clip": "Los Angeles",
+        "clip": "Los Angeles County",
         "export": {
             "filename": "la_temperature",
             "file_format": "NetCDF"
@@ -461,8 +467,9 @@ data = (cd
     })
     .get())
 
-# Cloud-optimized Zarr export
+# Zarr export to the configured S3 scratch bucket
 data = (cd
+    .catalog("cadcat").activity_id("LOCA2").table_id("mon").grid_label("d03")
     .variable_id("pr")
     .processes({
         "export": {
@@ -517,12 +524,18 @@ All parameter setters return `self` to enable chaining:
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
+    .table_id("mon")
+    .grid_label("d03")
     .get())
 
 # ❌ INCORRECT: State resets after .get()
 cd = ClimateData()
-d1 = cd.variable_id("tasmax").get()
+d1 = (cd
+    .catalog("cadcat").activity_id("LOCA2").table_id("mon").grid_label("d03")
+    .variable_id("tasmax")
+    .get())
 d2 = cd.variable_id("pr").get()  # Lost context - create new instance
 ```
 
@@ -781,6 +794,10 @@ def fetch_scenario(scenario):
     return (cd
         .catalog("cadcat")
         .activity_id("WRF")
+        .institution_id("UCLA")
+        .variable_id("t2max")
+        .table_id("mon")
+        .grid_label("d03")
         .experiment_id(scenario)
         .get())
 

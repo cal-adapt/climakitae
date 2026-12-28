@@ -31,7 +31,7 @@ For example, use `warming_level_window`, not `window`, in the `warming_level` co
 | `time_slice` | 150 | [time_slice](time_slice.md) | Temporal subsetting by date range and optional season |
 | `metric_calc` | 7500 | [metric_calc](metric_calc.md) | Derived metrics, threshold exceedance, and 1-in-X return-period analysis |
 | `update_attributes` | 9998 | [update_attributes](update_attributes.md) | Update dataset/variable attributes |
-| `export` | 9999 | [export](export.md) | Write to NetCDF, Zarr, CSV, or GeoTIFF |
+| `export` | 9999 | [export](export.md) | Write to NetCDF, Zarr, or CSV |
 
 ## Execution Order
 

@@ -20,8 +20,11 @@ Example
 >>> from climakitae.new_core.user_interface import ClimateData
 >>> data = (ClimateData()
 ...         .catalog("cadcat")
+...         .activity_id("LOCA2")
 ...         .variable_id("tasmax")
-...         .experiment("ssp245")
+...         .experiment_id("ssp245")
+...         .table_id("mon")
+...         .grid_label("d03")
 ...         .get())
 
 Notes
