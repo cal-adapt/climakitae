@@ -4,16 +4,15 @@ Here's a complete workflow using multiple concepts:
 
 ```python
 from climakitae import ClimateData
-import matplotlib.pyplot as plt
 
 # Workflow: Analyze temperature extremes at warming levels across California
 cd = ClimateData(verbosity=-1)
 
 # Step 1: Define regions of interest
 regions = {
-    "Bay Area": ("San Francisco", "Alameda"),
-    "Central Valley": ("Fresno", "Sacramento"),
-    "Southern CA": ("Los Angeles", "San Diego")
+    "Bay Area": ("San Francisco County", "Alameda County"),
+    "Central Valley": ("Fresno County", "Sacramento County"),
+    "Southern CA": ("Los Angeles County", "San Diego County")
 }
 
 # Step 2: Query for multiple regions at 2°C warming
@@ -26,9 +25,8 @@ for region_name, counties in regions.items():
         data = (cd
             .catalog("cadcat")
             .activity_id("WRF")
-            .institution_id("UCLA")  # UCLA WRF model: recommended for California
-            .experiment_id("ssp245")
-            .variable_id("tasmax")
+            .institution_id("UCLA")
+            .variable_id("t2max")
             .table_id("day")
             .grid_label("d03")
             .processes({
@@ -40,18 +38,18 @@ for region_name, counties in regions.items():
             })
             .get())
         
-        region_data[county] = data
+        region_data[county] = data.isel(sim=data["sim"].str.contains("_ssp245_"))
     
     # Combine counties in region
     results[region_name] = region_data
 
-# Step 3: Analyze and visualize
+# Step 3: Calculate the mean of the county means
 for region_name, region_data in results.items():
     county_means = []
     
     for county, data in region_data.items():
-        mean_temp = data["tasmax"].mean(dim=["lat", "lon", "time"]).compute()
-        county_means.append(mean_temp.values)
+        mean_temp = data["t2max"].mean().compute()
+        county_means.append(mean_temp.item())
     
     regional_mean = sum(county_means) / len(county_means)
     print(f"{region_name}: {regional_mean:.1f} K")

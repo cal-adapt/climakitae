@@ -37,6 +37,9 @@ Subset climate data by global warming level thresholds instead of calendar dates
 | `warming_level_months` | list[int] | | UNSET | Months to keep (1–12) | E.g., [6,7,8] for JJA; UNSET = all months |
 | `add_dummy_time` | bool | | False | Replace offset-from-center dimension with dummy time | Useful for tools requiring time dimension |
 
+Leave `experiment_id` unset and do not use `time_slice` in a warming-level query.
+To compare scenarios, select their simulations from the returned dataset.
+
 ## Code References
 
 | Method | Link to Code | Purpose |
@@ -59,7 +62,7 @@ from climakitae import ClimateData
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .experiment_id("ssp245")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
@@ -78,10 +81,9 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("LOCA2")
-    .experiment_id("ssp370")
     .variable_id("tasmax")
     .table_id("day")
-    .grid_label("d02")
+    .grid_label("d03")
     .processes({
         "warming_level": {
             "warming_levels": [1.5, 2.0, 3.0]
@@ -96,12 +98,12 @@ data = (ClimateData()
 ### Custom Window
 
 ```python
-# Use 20-year windows (instead of default 15)
+# Use 20 years on each side of the crossing instead of 15.
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .experiment_id("ssp585")
-    .variable_id("pr")
+    .institution_id("UCLA")
+    .variable_id("prec")
     .table_id("mon")
     .grid_label("d03")
     .processes({
@@ -120,7 +122,7 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .experiment_id("ssp245")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
@@ -140,7 +142,7 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .experiment_id("ssp245")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
@@ -215,33 +217,34 @@ Some downstream tools require a real `time` dimension. Setting `add_dummy_time=T
 ### Compare Scenarios at Same Warming Level
 
 ```python
-# Historical, SSP2-4.5, SSP5-8.5 at 2°C warming
-scenarios = ["historical", "ssp245", "ssp585"]
-results = {}
+# Compare SSP2-4.5 and SSP5-8.5 at 2°C warming.
+data = (ClimateData()
+    .catalog("cadcat")
+    .activity_id("WRF")
+    .institution_id("UCLA")
+    .variable_id("t2max")
+    .table_id("day")
+    .grid_label("d03")
+    .processes({
+        "warming_level": {"warming_levels": [2.0]}
+    })
+    .get())
 
-for scenario in scenarios:
-    results[scenario] = (ClimateData()
-        .catalog("cadcat")
-        .activity_id("WRF")
-        .experiment_id(scenario)
-        .variable_id("t2max")
-        .table_id("day")
-        .grid_label("d03")
-        .processes({
-            "warming_level": {"warming_levels": [2.0]}
-        })
-        .get())
+results = {
+    scenario: data.isel(sim=data["sim"].str.contains(f"_{scenario}_"))
+    for scenario in ("ssp245", "ssp585")
+}
 ```
 
 ### Model Uncertainty Across Warming Levels
 
 ```python
-# Get all 5 WRF models at multiple warming levels
+# Get WRF simulations at multiple warming levels.
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .experiment_id("ssp370")
-    .variable_id("pr")
+    .institution_id("UCLA")
+    .variable_id("prec")
     .table_id("mon")
     .grid_label("d03")
     .processes({
@@ -251,9 +254,8 @@ data = (ClimateData()
     })
     .get())
 
-# data.dims: (warming_level, sim, lat, lon)
-# Compute multi-model mean across warming levels
-multi_model_mean = data.mean(dim="sim")
+# Mean across simulations for each warming level
+simulation_mean = data["prec"].mean(dim="sim")
 ```
 
 ## See Also

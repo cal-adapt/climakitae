@@ -5,20 +5,27 @@ Query climate data relative to global warming thresholds instead of calendar yea
 ## Query Around Multiple Warming Levels
 
 ```python
+from climakitae import ClimateData
+
+cd = ClimateData()
+
 # Get data around 1.5°C, 2°C, and 3°C warming
 data = (cd
+    .catalog("cadcat")
+    .activity_id("LOCA2")
+    .table_id("day")
+    .grid_label("d03")
     .variable_id("tasmax")
-    .experiment_id("ssp245")
     .processes({
         "warming_level": {
             "warming_levels": [1.5, 2.0, 3.0],
-            "warming_level_window": 15  # ±15 years around target (default: 30 years)
+            "warming_level_window": 15  # 15 years on each side of the crossing
         }
     })
     .get())
 
-# Data contains: time_period centered on each warming level crossing
-print(f"Time range: {data['time'].min().values} to {data['time'].max().values}")
+# time_delta indexes steps relative to the crossing.
+print(data.sizes["time_delta"])
 ```
 
 ## Compare Multiple Models at Same Warming Level
@@ -28,30 +35,32 @@ print(f"Time range: {data['time'].min().values} to {data['time'].max().values}")
 # But with GWL, we can compare apples-to-apples
 
 # UCLA WRF source models (verify with cd.show_source_id_options())
-models = ["CESM2", "EC-Earth3", "MPI-ESM1-2-HR"]
+models = ["TaiESM1", "EC-Earth3", "MPI-ESM1-2-HR"]
 results = {}
 
 for model in models:
     data = (cd
+        .catalog("cadcat")
         .activity_id("WRF")
         .institution_id("UCLA")
         .source_id(model)
+        .table_id("day")
+        .grid_label("d03")
         .variable_id("prec")  # WRF precipitation (LOCA2 uses 'pr')
         .processes({
             "warming_level": {
                 "warming_levels": [2.0],
                 "warming_level_window": 10
             },
-            "clip": "California"
+            "clip": "CA"
         })
         .get())
     
-    results[model] = data["prec"].mean(dim=["lat", "lon", "time"]).compute()
+    results[model] = data["prec"].mean(keep_attrs=True).compute()
 
-# Now all models are at exactly 2°C warming
-# Direct comparison: model_A vs model_B at same climate state
+# Compare precipitation in windows centered on 2°C crossings.
 for model, precip in results.items():
-    print(f"{model}: {precip.values:.1f} mm/day")
+    print(f"{model}: {precip.item():.1f} {precip.attrs['units']}")
 ```
 
 ## Handle Models Without Target Warming Level
@@ -59,20 +68,22 @@ for model, precip in results.items():
 ```python
 # Some models don't reach certain warming levels in low-emission scenarios
 data = (cd
+    .catalog("cadcat")
     .activity_id("WRF")
     .institution_id("UCLA")
-    .experiment_id("ssp245")  # Moderate emissions
+    .table_id("day")
+    .grid_label("d03")
     .variable_id("t2max")
     .processes({
         "warming_level": {"warming_levels": [4.0]}  # Very high warming
     })
     .get())
 
-# Check if data exists
-if data is None or data["t2max"].isnull().all():
-    print("Model doesn't reach 4°C in SSP2-4.5 scenario")
-else:
-    result = data["t2max"].mean().compute()
+# Select the scenario after the query.
+if data is not None:
+    data = data.isel(sim=data["sim"].str.contains("_ssp245_"))
+if data is None or data.sizes["sim"] == 0 or data["t2max"].isnull().all().compute().item():
+    print("No 4°C warming window is available for SSP2-4.5.")
 ```
 
 ## Warming Level Reference Periods
@@ -83,8 +94,11 @@ else:
 
 # 1.5°C, 2°C targets → reference to 1850-1900
 data = (cd
+    .catalog("cadcat")
     .activity_id("WRF")
     .institution_id("UCLA")
+    .table_id("day")
+    .grid_label("d03")
     .variable_id("t2max")
     .processes({
         "warming_level": {"warming_levels": [1.5, 2.0]}

@@ -49,12 +49,13 @@ from climakitae import ClimateData
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .table_id("mon")
     .grid_label("d03")
     .variable_id("t2max")
     .processes({
         "time_slice": ("2015-01-01", "2015-12-31"),
-        "clip": "Los Angeles"
+        "clip": "Los Angeles County"
     })
     .get())
 ```
@@ -123,23 +124,32 @@ params.longitude = (-118.25, -118.25)
 ### ✅ ClimateData Approach
 
 ```python
+base_query = {
+    "catalog": "cadcat",
+    "activity_id": "WRF",
+    "institution_id": "UCLA",
+    "variable_id": "t2max",
+    "table_id": "mon",
+    "grid_label": "d03",
+}
+
 # Named region
-data = (cd.variable_id("t2max")
-    .processes({"clip": "Los Angeles"})
+data = (cd.load_query(base_query)
+    .processes({"clip": "Los Angeles County"})
     .get())
 
 # Single point (lat, lon)
-data = (cd.variable_id("t2max")
+data = (cd.load_query(base_query)
     .processes({"clip": (34.05, -118.25)})
     .get())
 
 # Multiple points
-data = (cd.variable_id("t2max")
+data = (cd.load_query(base_query)
     .processes({"clip": [(34.05, -118.25), (37.77, -122.42)]})
     .get())
 
 # Bounding box ((lat_min, lat_max), (lon_min, lon_max))
-data = (cd.variable_id("t2max")
+data = (cd.load_query(base_query)
     .processes({"clip": ((34.0, 36.0), (-121.0, -119.0))})
     .get())
 ```
@@ -165,7 +175,7 @@ data_export.export(data, "output.zarr", format="zarr")
 ```python
 # Export via processor (integrated into query)
 data = (cd
-    .variable_id("t2max")
+    .load_query(base_query)
     .processes({
         "time_slice": ("2015-01-01", "2015-12-31"),
         "export": {
@@ -210,9 +220,12 @@ results = {}
 
 for scenario in scenarios:
     results[scenario] = (ClimateData()
+        .catalog("cadcat")
+        .activity_id("LOCA2")
         .experiment_id(scenario)
         .variable_id("tasmax")
-        # ... chain other params ...
+        .table_id("mon")
+        .grid_label("d03")
         .get())
 ```
 
@@ -241,7 +254,12 @@ still written against the legacy API).
 ```python
 # Direct warming level support
 data = (ClimateData()
+    .catalog("cadcat")
+    .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2min")
+    .table_id("day")
+    .grid_label("d03")
     .processes({
         "warming_level": {
             "warming_levels": [1.5, 2.0, 3.0]

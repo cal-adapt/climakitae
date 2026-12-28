@@ -30,7 +30,7 @@ Clip using predefined administrative, utility, or BIA tribal-area boundaries fro
 
 **Examples:**
 ```python
-"Los Angeles"              # County name
+"Los Angeles County"       # County name
 "San Francisco Bay"        # Watershed
 "CA"                       # State-wide
 "CA_IOU"                   # Utility (IOU = Investor-Owned Utility)
@@ -113,12 +113,12 @@ Clip using geometry from shapefile or GeoJSON file.
 When providing a list of boundary names, they are combined using **union** (OR logic):
 
 ```python
-["Alameda", "Contra Costa", "Santa Clara"]  # All three counties combined
+["Alameda County", "Contra Costa County", "Santa Clara County"]
 ```
 
 **With separation:**
 ```python
-{"boundaries": ["Alameda", "Contra Costa"], "separated": True}
+{"boundaries": ["Alameda County", "Contra Costa County"], "separated": True}
 # Returns: Dict with separate Dataset for each county
 ```
 
@@ -207,11 +207,12 @@ from climakitae import ClimateData
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
     .processes({
-        "clip": "Alameda"
+        "clip": "Alameda County"
     })
     .get())
 ```
@@ -243,18 +244,19 @@ data = (cd
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .variable_id("pr")
+    .institution_id("UCLA")
+    .variable_id("prec")
     .table_id("mon")
     .grid_label("d02")
     .processes({
         "clip": {
-            "boundaries": ["Alameda", "Contra Costa", "Santa Clara"],
+            "boundaries": ["Alameda County", "Contra Costa County", "Santa Clara County"],
             "separated": True
         }
     })
     .get())
 
-# data is dict: {"Alameda": ds1, "Contra Costa": ds2, "Santa Clara": ds3}
+# data has a separate Dataset for each county
 ```
 
 ### Single Lat/Lon Point
@@ -264,6 +266,7 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
@@ -278,6 +281,8 @@ data = (ClimateData()
 ### Multiple Points (Separated)
 
 ```python
+from climakitae import ClimateData
+
 # Time series for 3 cities
 locations = [
     (34.05, -118.25),    # Los Angeles
@@ -288,20 +293,20 @@ locations = [
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
     .processes({
         "clip": {
-            "boundaries": locations,
-            "separated": True,
-            "location_based_naming": True
+            "points": locations,
+            "separated": True
         }
     })
     .get())
-
-# data is dict with lat/lon in keys
 ```
+
+The query returns a `Dataset` with a `points` dimension, with one entry for each city in this example.
 
 ### Bounding Box
 
@@ -310,7 +315,8 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .variable_id("pr")
+    .institution_id("UCLA")
+    .variable_id("prec")
     .table_id("mon")
     .grid_label("d03")
     .processes({
@@ -326,6 +332,7 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
@@ -341,12 +348,12 @@ data = (ClimateData()
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
-    .experiment_id("ssp245")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
     .processes({
-        "clip": "Los Angeles",
+        "clip": "Los Angeles County",
         "warming_level": {"warming_levels": [1.5, 2.0, 3.0]},
         "export": {
             "filename": "la_warming",
@@ -389,15 +396,16 @@ After clipping, if `self.persist` is true the processor calls `.compute()` on th
 ### County Loop
 
 ```python
-import climakitae
+from climakitae import ClimateData
 
-counties = ["Alameda", "Contra Costa", "Santa Clara", "San Mateo"]
+counties = ["Alameda County", "Contra Costa County", "Santa Clara County", "San Mateo County"]
 data_by_county = {}
 
 for county in counties:
     data_by_county[county] = (ClimateData()
         .catalog("cadcat")
         .activity_id("WRF")
+        .institution_id("UCLA")
         .variable_id("t2max")
         .table_id("day")
         .grid_label("d03")
@@ -410,23 +418,30 @@ for county in counties:
 ```python
 # Urban and rural points for comparison
 urban_point = (37.7749, -122.4194)      # San Francisco downtown
-rural_point = (37.5, -122.0)            # Sierra foothills
+rural_point = (38.5, -121.7)            # Yolo County farmland
 
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
     .processes({
         "clip": {
-            "boundaries": [urban_point, rural_point],
+            "points": [urban_point, rural_point],
             "separated": True
         }
     })
     .get())
 
-# data["urban_point"] vs data["rural_point"] comparison
+# Select by coordinates because output order can differ from input order.
+urban = data.isel(
+    points=(data.point_lat == urban_point[0]) & (data.point_lon == urban_point[1])
+)
+rural = data.isel(
+    points=(data.point_lat == rural_point[0]) & (data.point_lon == rural_point[1])
+)
 ```
 
 ## See Also

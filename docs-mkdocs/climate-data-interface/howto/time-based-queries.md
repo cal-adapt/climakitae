@@ -11,14 +11,22 @@ cd = ClimateData()
 
 # Specify exact date range
 data = (cd
+    .catalog("cadcat")
+    .activity_id("LOCA2")
+    .table_id("day")
+    .grid_label("d03")
     .variable_id("tasmax")
     .processes({
-        "time_slice": ("2030-01-01", "2060-12-31")  # 30-year period
+        "time_slice": ("2030-01-01", "2060-12-31")
     })
     .get())
 
 # Query by years only
 data = (cd
+    .catalog("cadcat")
+    .activity_id("LOCA2")
+    .table_id("day")
+    .grid_label("d03")
     .variable_id("pr")
     .processes({
         "time_slice": (2050, 2100)  # 2050-2100
@@ -27,6 +35,10 @@ data = (cd
 
 # Single time point
 data = (cd
+    .catalog("cadcat")
+    .activity_id("LOCA2")
+    .table_id("day")
+    .grid_label("d03")
     .variable_id("tasmax")
     .processes({
         "time_slice": ("2050-07-15", "2050-07-15")  # One day

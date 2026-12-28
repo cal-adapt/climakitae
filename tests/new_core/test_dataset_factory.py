@@ -292,6 +292,29 @@ class TestDatasetFactoryProcessingSteps:
 
         assert result == ["a", "b", "d", "c"]
 
+    @pytest.mark.parametrize(
+        ("processor", "options", "warning"),
+        [
+            (
+                "time_slice",
+                {"date": ("2015-01-01", "2015-12-31"), "seasons": "JJA"},
+                "Unknown keys in processes.time_slice: ['date']",
+            ),
+            ("drop_leap_days", {"drop": "yes"}, "expects a string value"),
+            ("filter_unadjusted_models", {"filter": "yes"}, "expects a string"),
+        ],
+    )
+    def test_invalid_options_report_validator_warning(
+        self, processor, options, warning, caplog
+    ):
+        """Report the validator warning when a constructor fails on bad options."""
+        query = {PROC_KEY: {processor: options}, _NEW_ATTRS_KEY: {}}
+
+        with pytest.raises(ValueError, match=f"processes.{processor}"):
+            self.factory._get_list_of_processing_steps(query)
+
+        assert warning in caplog.text
+
     def test_multivariable_export_processor_runs_last(self):
         """Test multi-variable queries order export after data processors."""
         query = {

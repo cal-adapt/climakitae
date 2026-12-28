@@ -43,6 +43,7 @@ from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.dataset import Dataset
 from climakitae.new_core.param_validation.abc_param_validation import (
     _CATALOG_VALIDATOR_REGISTRY,
+    _PROCESSOR_VALIDATOR_REGISTRY,
     ParameterValidator,
 )
 from climakitae.new_core.param_validation.param_validation_tools import (
@@ -308,14 +309,64 @@ class DatasetFactory:
             registry_entry = self._processing_step_registry[key]
             processor_class, priority = registry_entry[0], registry_entry[1]
 
-            processing_steps.append((priority, processor_class(value)))
+            processor = self._build_processor(key, processor_class, value, query)
+            processing_steps.append((priority, processor))
 
             # modify query in place
             query[_NEW_ATTRS_KEY][key] = value
 
-        # sorted() is stable, so tied priorities keep query order
+        # The stable sort keeps tied priorities in query order.
         processing_steps.sort(key=lambda step: step[0])
         return [processor for _, processor in processing_steps]
+
+    @staticmethod
+    def _build_processor(
+        key: str,
+        processor_class: Type[DataProcessor],
+        value: Any,
+        query: Dict[str, Any],
+    ) -> DataProcessor:
+        """Construct a processor, and report invalid options clearly.
+
+        Processors are constructed before ``Dataset.execute`` runs the
+        processor validators. If a constructor fails on invalid options, this
+        method runs the registered validator for ``key`` so that the user sees
+        the validator warning instead of the constructor's internal error.
+
+        Parameters
+        ----------
+        key : str
+            Registry key of the processor, for example ``"time_slice"``.
+        processor_class : Type[DataProcessor]
+            Processor class to construct.
+        value : Any
+            Processor configuration from ``query["processes"][key]``.
+        query : dict
+            Full query, passed to the processor validator.
+
+        Returns
+        -------
+        DataProcessor
+            The constructed processor.
+
+        Raises
+        ------
+        ValueError
+            If the constructor fails on ``value``.
+        """
+        try:
+            return processor_class(value)
+        except (AttributeError, KeyError, TypeError, ValueError) as error:
+            validator = _PROCESSOR_VALIDATOR_REGISTRY.get(key)
+            if validator is not None:
+                try:
+                    validator(value, query=query)
+                except Exception:  # noqa: BLE001
+                    logger.debug("Validator for %s also failed", key, exc_info=True)
+            raise ValueError(
+                f"Invalid configuration for processes.{key}: {value!r}. "
+                f"{type(error).__name__}: {error}"
+            ) from error
 
     def register_catalog(self, key: str, catalog_url: str) -> None:
         """Register a data catalog with the factory.
