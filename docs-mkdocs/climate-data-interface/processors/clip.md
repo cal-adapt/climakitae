@@ -275,6 +275,8 @@ data = (ClimateData()
 ### Multiple Points (Separated)
 
 ```python
+from climakitae import ClimateData
+
 # Time series for 3 cities
 locations = [
     (34.05, -118.25),    # Los Angeles
@@ -285,20 +287,20 @@ locations = [
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
     .processes({
         "clip": {
-            "boundaries": locations,
-            "separated": True,
-            "location_based_naming": True
+            "points": locations,
+            "separated": True
         }
     })
     .get())
-
-# data is dict with lat/lon in keys
 ```
+
+The query returns a `Dataset` with a `points` dimension, with one entry for each city in this example.
 
 ### Bounding Box
 
