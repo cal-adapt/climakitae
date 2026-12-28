@@ -35,6 +35,7 @@ from climakitae.new_core.processors.processor_utils import (
     _set_block_maxima_attributes,
     extend_time_domain,
     find_station_match,
+    is_station_identifier,
     resolve_airport_code_to_hdp_station_id,
 )
 
@@ -1637,3 +1638,28 @@ class TestResolveAirportCodeToHDPStationId:
             "ASOSAWOS_72483023232", self.stations_df, self.hdp_df
         )
         assert result == "ASOSAWOS_72483023232"
+
+
+class TestIsStationIdentifier:
+    """Test station-identifier detection against served names."""
+
+    @pytest.mark.parametrize(
+        "value", ["KSAC", "ksac", "Sacramento (KSAC)", "San Francisco Intl (KSFO) "]
+    )
+    def test_station_forms_match(self, value):
+        """Test station codes and names that end with '(KXXX)' match."""
+        assert is_station_identifier(value) is True
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "CA",
+            "Kern County",
+            "Tribal Area: Maricopa (Ak-Chin)",
+            "Tribal Area: Acoma (Red Lake)",
+            "(KSAC) Sacramento",
+        ],
+    )
+    def test_boundary_names_do_not_match(self, value):
+        """Test boundary names with parentheses and a 'K' do not match."""
+        assert is_station_identifier(value) is False

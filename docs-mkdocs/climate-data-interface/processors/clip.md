@@ -107,6 +107,8 @@ Clip using geometry from shapefile or GeoJSON file.
 "/path/to/custom_region.shp"       # Shapefile with geometry
 ```
 
+A string is a file path if it exists, or if it ends in a geospatial extension such as `.shp`, `.geojson`, `.gpkg`, or `.zip`. A file path is checked before station codes and boundary names.
+
 ## Multi-Input Handling
 
 ### Multiple Boundaries
@@ -128,6 +130,13 @@ When providing multiple point coordinates:
 - Each point gets independent smart-gridcell search
 - Results include `closest_cell` dimension with length = number of points
 - Automatic duplicate filtering if multiple points map to same gridcell
+- Points can be `(lat, lon)` tuples or `[lat, lon]` lists; duplicate points are rejected
+
+### Input Limits
+
+- A list must hold only names or only points. A mixed list is rejected.
+- A list of bounding boxes is rejected. Use one bounding box for each query.
+- A dict must contain `boundaries` or `points`, not both.
 
 **Example:**
 ```python
@@ -181,8 +190,8 @@ When `persist=True` (constructor arg or `persist` key in dict input), the proces
 
 | Method | Link to Code | Purpose |
 |--------|-------|---------|
-| `__init__` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A__init__+path%3Aclip.py&type=code) | Parse `value`, set mode flags (`is_single_point`, `is_multi_point`, `separated`, `extract_points`, `persist`) |
-| `execute` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3Aexecute+path%3Aclip.py&type=code) | Two-phase: parse value → geom, then dispatch over result type; optional `.compute()` if `persist` |
+| `__init__` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A__init__+path%3Aclip.py&type=code) | Classify `value` with `classify_clip_value`, set mode flags (`is_single_point`, `is_multi_point`, `separated`, `extract_points`, `persist`); keep any shape error for `execute` |
+| `execute` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3Aexecute+path%3Aclip.py&type=code) | Two-phase: request kind → geom, then dispatch over result type; optional `.compute()` if `persist` |
 | `update_context` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3Aupdate_context+path%3Aclip.py&type=code) | Record clipped-region metadata under `new_attrs["clip"]` |
 | `set_data_accessor` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3Aset_data_accessor+path%3Aclip.py&type=code) | Receive `DataCatalog` reference for boundary/station lookups |
 | `_get_station_coordinates` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_get_station_coordinates+path%3Aclip.py&type=code) | HadISD station code → (lat, lon, metadata) |
@@ -359,11 +368,14 @@ data = (ClimateData()
 
 ### Geometry Loading
 
-Clip resolves `self.value` to a geometry (or to a point-mode flag) in this order:
+`classify_clip_value` in `clip_request.py` decides what `value` asks for, from its shape alone. Both the clip validator and `Clip.__init__` call it, so the two cannot disagree. It returns a `ClipRequest` with a `ClipKind`:
 
-1. **String** → station id (`is_station_identifier`) → file path (`os.path.exists`) → boundary key (`_get_boundary_geometry`).
-2. **List** → all-station list → lat/lon tuples (`is_multi_point`) → separated boundaries → union of boundaries (`_get_multi_boundary_geometry`).
-3. **Tuple** → single `(lat, lon)` or bbox `((lat_min, lat_max), (lon_min, lon_max))` (builds `shapely.box` in EPSG:4326).
+1. **String** → file path (`is_file_path_like`: an existing path or a geospatial file extension) → station (`is_station_identifier`: `KXXX` or `Name (KXXX)`) → boundary key. A `/` alone does not make a file path, so `"Burbank/Glendale"` is a boundary.
+2. **List** → all strings: `STATIONS` if every item is a station, else `BOUNDARIES`; all `(lat, lon)` pairs: `POINTS`. Other lists are invalid.
+3. **Tuple** → single `(lat, lon)` (`POINT`) or bbox `((lat_min, lat_max), (lon_min, lon_max))` (`BBOX`, builds `shapely.box` in EPSG:4326).
+4. **Dict** → `boundaries` or `points` (not both), plus optional `separated` and `persist`.
+
+If the shape is invalid, the validator warns and stops the query. `Clip` keeps the error and raises it in `execute`, because the factory builds processors before the validators run. `execute` then loads the geometry for the request kind. The validator checks that names exist and that coordinates are in range.
 
 ### Result Dispatch
 
