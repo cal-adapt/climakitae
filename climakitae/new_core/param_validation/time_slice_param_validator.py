@@ -11,7 +11,10 @@ from climakitae.core.constants import UNSET
 from climakitae.new_core.param_validation.abc_param_validation import (
     register_processor_validator,
 )
-from climakitae.new_core.param_validation.param_validation_tools import _coerce_to_dates
+from climakitae.new_core.param_validation.param_validation_tools import (
+    _coerce_to_dates,
+    _validate_option_keys,
+)
 
 # Module logger
 logger = logging.getLogger(__name__)
@@ -37,6 +40,8 @@ def validate_time_slice_param(value: tuple[Any, Any], **kwargs) -> bool:
         "validate_time_slice_param called with value=%s kwargs=%s", value, kwargs
     )
     if isinstance(value, dict):
+        if not _validate_option_keys(value, "time_slice", {"dates", "seasons"}):
+            return False
         time_slice = value.get("dates", None)
         season_filter = value.get("seasons", UNSET)
     else:

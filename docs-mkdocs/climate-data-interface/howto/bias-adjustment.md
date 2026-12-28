@@ -6,12 +6,18 @@ Use historical weather station observations to correct WRF model bias locally. H
 ## Basic Localization
 
 ```python
+from climakitae import ClimateData
+
+cd = ClimateData()
+
 # ⚠️  Currently WRF + hourly temperature or dewpoint only
 data = (cd
+    .catalog("cadcat")
     .activity_id("WRF")
     .institution_id("UCLA")      # Specify WRF producer
     .variable_id("t2")             # Hourly temperature
     .table_id("1hr")             # Must be hourly
+    .grid_label("d03")
     .processes({
         "bias_adjust_model_to_station": {
             "stations": ["KSAC"]
@@ -32,6 +38,12 @@ DataCatalog().hdp.df[["network_id", "station_id"]]
 # Stations passed to bias_adjust_model_to_station in one call may span
 # multiple network_ids.
 data = (cd
+    .catalog("cadcat")
+    .activity_id("WRF")
+    .institution_id("UCLA")
+    .variable_id("t2")
+    .table_id("1hr")
+    .grid_label("d03")
     .processes({
         "bias_adjust_model_to_station": {
             "stations": ["KSAC", "ASOSAWOS_69007093217"]
