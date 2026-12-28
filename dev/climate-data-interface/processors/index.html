@@ -2473,6 +2473,10 @@ start from a goal ("clip to a county", "export to Zarr"), use the
 <h2 id="processor-registry">Processor Registry</h2>
 <p>All available processors, listed in execution order (lowest priority first).</p>
 <p>The <strong>registry key</strong> is the string you pass to <code>.processes({...})</code>. It is not always identical to the source filename — for example, the concatenation processor is registered under the key <code>"concat"</code>.</p>
+<p>Use only the listed option names in each processor configuration, including nested settings.
+If a configuration contains an unknown option, <code>.get()</code> logs its configuration path and the accepted keys.
+The query returns <code>None</code> before it retrieves climate data.
+For example, use <code>warming_level_window</code>, not <code>window</code>, in the <code>warming_level</code> configuration.</p>
 <table>
 <thead>
 <tr>
@@ -2559,7 +2563,7 @@ start from a goal ("clip to a county", "export to Zarr"), use the
 <td><code>export</code></td>
 <td style="text-align: right;">9999</td>
 <td><a href="export/">export</a></td>
-<td>Write to NetCDF, Zarr, CSV, or GeoTIFF</td>
+<td>Write to NetCDF, Zarr, or CSV</td>
 </tr>
 </tbody>
 </table>
