@@ -27,9 +27,18 @@ Example Usage
 Using builtin derived variables:
 
     >>> from climakitae.new_core.user_interface import ClimateData
-    >>> cd = ClimateData()
-    >>> # Query wind_speed_10m which is derived from u10 and v10
-    >>> data = cd.catalog("cadcat").variable_id("wind_speed_10m").get()
+    >>> # Query wind_speed_10m, which uses u10 and v10.
+    >>> data = (ClimateData()
+    ...         .catalog("cadcat")
+    ...         .activity_id("WRF")
+    ...         .institution_id("UCLA")
+    ...         .source_id("EC-Earth3")
+    ...         .experiment_id("historical")
+    ...         .table_id("1hr")
+    ...         .grid_label("d03")
+    ...         .variable_id("wind_speed_10m")
+    ...         .processes({"time_slice": ("2000-01-01", "2000-01-02")})
+    ...         .get())
 
 Registering custom derived variables:
 
@@ -42,8 +51,13 @@ Registering custom derived variables:
     >>>
     >>> register_user_function('temp_range', ['tasmax', 'tasmin'], calc_temp_range)
     >>>
-    >>> # Now you can query it directly
-    >>> data = cd.catalog("cadcat").variable_id("temp_range").get()
+    >>> data = (ClimateData()
+    ...         .catalog("cadcat")
+    ...         .activity_id("LOCA2")
+    ...         .table_id("day")
+    ...         .grid_label("d03")
+    ...         .variable_id("temp_range")
+    ...         .get())
 
 Using the decorator:
 

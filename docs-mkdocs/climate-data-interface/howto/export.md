@@ -5,11 +5,20 @@ Save your climate data in multiple formats for external analysis, GIS, or archiv
 ## Export to NetCDF (Default)
 
 ```python
+from climakitae import ClimateData
+
+cd = ClimateData()
+
 # Simple export during query
 data = (cd
+    .catalog("cadcat")
+    .activity_id("LOCA2")
+    .table_id("mon")
+    .grid_label("d03")
     .variable_id("tasmax")
     .processes({
         "time_slice": ("2015-01-01", "2015-12-31"),
+        "clip": "Los Angeles County",
         "export": {
             "filename": "la_temperature_2015",
             "file_format": "NetCDF"
@@ -26,9 +35,12 @@ data = (cd
 ```python
 # Zarr format: excellent for large datasets, cloud-native
 data = (cd
-    .variable_id("t2max")
+    .catalog("cadcat")
     .activity_id("WRF")
-    .institution_id("UCLA")  # Specify WRF producer
+    .institution_id("UCLA")
+    .table_id("mon")
+    .grid_label("d03")
+    .variable_id("t2max")
     .processes({
         "time_slice": ("2015-01-01", "2050-12-31"),
         "export": {
@@ -38,7 +50,7 @@ data = (cd
     })
     .get())
 
-# File saved as: long_term_temps/
+# File saved as: long_term_temps.zarr
 # Useful for: large multi-model ensembles, cloud storage (S3)
 ```
 
@@ -47,6 +59,10 @@ data = (cd
 ```python
 # CSV export: for time series or point data
 data = (cd
+    .catalog("cadcat")
+    .activity_id("LOCA2")
+    .table_id("day")
+    .grid_label("d03")
     .variable_id("tasmax")
     .processes({
         "clip": [(34.05, -118.25), (37.77, -122.42)],  # Two points
@@ -60,33 +76,21 @@ data = (cd
     })
     .get())
 
-# Files saved as: point_timeseries_34.05_-118.25.csv, etc.
+# Writes one .csv.gz file per point.
 ```
 
-## Export to GeoTIFF (Raster, GIS-compatible)
-
-```python
-# GeoTIFF: for single time slice or aggregated spatial rasters
-data = (cd
-    .variable_id("tasmax")
-    .processes({
-        "time_slice": ("2015-01-01", "2015-01-01"),  # Single day
-        "export": {
-            "filename": "temp_snapshot",
-            "file_format": "GeoTIFF"
-        }
-    })
-    .get())
-
-# File saved as: temp_snapshot.tif
-# Compatible with: QGIS, ArcGIS, GDAL tools
-```
+The `export` processor does not write GeoTIFF. For GIS rasters, see the
+[Export processor format notes](../processors/export.md#parameters).
 
 ## Export with Compression and Checkpointing
 
 ```python
-# Skip re-processing if file exists
+# Skip writing the Zarr store if it already exists.
 data = (cd
+    .catalog("cadcat")
+    .activity_id("LOCA2")
+    .table_id("mon")
+    .grid_label("d03")
     .variable_id("tasmax")
     .processes({
         "time_slice": ("2015-01-01", "2050-12-31"),
@@ -104,10 +108,14 @@ data = (cd
 ```python
 # Export intermediate results for different use cases
 data = (cd
+    .catalog("cadcat")
+    .activity_id("LOCA2")
+    .table_id("mon")
+    .grid_label("d03")
     .variable_id("tasmax")
     .processes({
         "time_slice": ("2015-01-01", "2050-12-31"),
-        "clip": "Los Angeles",
+        "clip": "Los Angeles County",
         "export": {  # First export: full temporal data for analysis
             "filename": "la_full_timeseries",
             "file_format": "NetCDF"

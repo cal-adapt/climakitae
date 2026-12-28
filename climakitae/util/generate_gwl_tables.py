@@ -731,8 +731,8 @@ class GWLGenerator:
             try:
                 wl_timeidx = pd.concat([all_wl_data_tbls, wl_data_tbl_cesm2], axis=1)
                 wl_timeidx.index = wl_timeidx.index.map(
-                    lambda time: "-".join(map(str, [time.year, time.month]))
-                )  # resetting index
+                    lambda time: f"{time.year:04d}-{time.month:02d}"
+                )  # zero-padded so that groupby's string sort is chronological
                 wl_timeidx = wl_timeidx.groupby(
                     level=0
                 ).mean()  # grouping times and removing NaNs via mean()

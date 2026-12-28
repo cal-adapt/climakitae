@@ -15,6 +15,7 @@ from climakitae.new_core.param_validation.abc_param_validation import (
 )
 from climakitae.new_core.param_validation.param_validation_tools import (
     _get_closest_options,
+    _validate_option_keys,
 )
 
 # Module logger
@@ -68,6 +69,24 @@ def validate_export_param(
             "Using default export configuration.",
             type(value).__name__,
         )
+        return False
+
+    if not _validate_option_keys(
+        value,
+        "export",
+        {
+            "filename",
+            "file_format",
+            "mode",
+            "separated",
+            "export_method",
+            "location_based_naming",
+            "filename_template",
+            "fail_on_error",
+            "raw_filename",
+            "calc_filename",
+        },
+    ):
         return False
 
     # Validate individual parameters

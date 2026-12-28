@@ -9,10 +9,9 @@ and processing options. It implements a factory pattern for creating appropriate
 datasets and validators based on specified parameters.
 
 Example Usage:
-    >>> data = ClimateData()
-    >>> result = (data.catalog("renewables")
-    ...               .installation("pv_utility")
-    ...               .activity_id("CMIP6")
+    >>> cd = ClimateData()
+    >>> data = (cd.catalog("cadcat")
+    ...               .activity_id("LOCA2")
     ...               .variable_id("tasmax")
     ...               .table_id("day")
     ...               .grid_label("d03")
@@ -194,6 +193,7 @@ class ClimateData:
     >>> data = (cd
     ...     .catalog("cadcat")
     ...     .activity_id("WRF")
+    ...     .institution_id("UCLA")
     ...     .experiment_id("historical")
     ...     .table_id("1hr")
     ...     .grid_label("d02")
@@ -209,10 +209,16 @@ class ClimateData:
 
     Using with processing:
 
-    >>> processes = {"spatial_avg": "region", "temporal_avg": "monthly"}
+    >>> processes = {
+    ...     "clip": "Los Angeles County",
+    ...     "time_slice": (2015, 2015),
+    ... }
     >>> data = (ClimateData()
-    ...         .catalog("climate")
-    ...         .variable_id("pr")
+    ...         .catalog("cadcat")
+    ...         .activity_id("LOCA2")
+    ...         .variable_id("tasmax")
+    ...         .table_id("mon")
+    ...         .grid_label("d03")
     ...         .processes(processes)
     ...         .get())
 

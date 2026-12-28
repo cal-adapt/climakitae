@@ -48,10 +48,10 @@ data = (cd
     })
     .get())
 
-# Plot the result
-data["t2max"].isel(sim=0).plot(figsize=(12, 4))
+# Plot the county mean for one simulation.
+data["t2max"].isel(sim=0).mean(dim=["x", "y"]).plot(figsize=(12, 4))
 plt.title("Maximum Temperature - Los Angeles 2015")
-plt.ylabel("Temperature (K)")
+plt.ylabel("Temperature (°F)")
 plt.show()
 ```
 
@@ -61,7 +61,7 @@ plt.show()
 2. **`activity_id("WRF")`** — Chose Weather Research & Forecasting dynamical downscaling
 3. **`table_id("mon")`** — Selected monthly temporal resolution
 4. **`grid_label("d03")`** — Selected 3km spatial resolution (fine-scale, local coverage)
-5. **`variable("t2max")`** — Requested daily maximum temperature
+5. **`variable_id("t2max")`** — Requested maximum temperature
 6. **`processes()`** — Applied transformations:
    - **`time_slice`** — Subset to calendar year 2015
    - **`clip`** — Subset to Los Angeles County boundary

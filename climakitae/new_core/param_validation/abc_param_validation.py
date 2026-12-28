@@ -44,11 +44,15 @@ Examples
 
 import logging
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Type
+from itertools import product
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type
+
+import pandas as pd
 
 from climakitae.core.constants import PROC_KEY, UNSET
 from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.param_validation.param_validation_tools import (
+    _coerce_to_dates,
     _get_closest_options,
     _validate_experimental_id_param,
 )
@@ -252,6 +256,11 @@ class ParameterValidator(ABC):
         if requested_derived_variables(query.get("variable_id", UNSET)):
             defaults["derive_variables"] = UNSET
         return defaults
+
+    # Period covered by the data ("YYYY-MM-DD" first and last day), keyed by
+    # (activity_id, institution_id, experiment_id). Optional table_id and
+    # source_id elements override the period for that table or model.
+    available_dates: Dict[Tuple[str, ...], Tuple[str, str]] = {}
 
     @abstractmethod
     def is_valid_query(self, query: Dict[str, Any]) -> Dict[str, Any] | None:
@@ -741,3 +750,192 @@ class ParameterValidator(ABC):
 
         """
         self.catalog_df = DataCatalog().catalog_df
+
+    @staticmethod
+    def _get_time_slice_dates(
+        query: Dict[str, Any],
+    ) -> Optional[Tuple[pd.Timestamp, pd.Timestamp]]:
+        """Return the requested time_slice as (start, end) timestamps.
+
+        Returns None when no time_slice is requested or when it is malformed
+        or reversed; those cases are reported by the time_slice processor
+        validator, so catalog-level checks skip them.
+
+        Parameters
+        ----------
+        query : Dict[str, Any]
+            The user query.
+
+        Returns
+        -------
+        tuple of pd.Timestamp or None
+            The (start, end) of the requested time slice.
+        """
+        processes = query.get(PROC_KEY, {})
+        if not isinstance(processes, dict):
+            return None
+        time_slice = processes.get("time_slice", UNSET)
+        if isinstance(time_slice, dict):
+            time_slice = time_slice.get("dates", UNSET)
+        if time_slice is UNSET or time_slice is None:
+            return None
+        try:
+            start, end = _coerce_to_dates(time_slice)
+        except (TypeError, ValueError):
+            return None
+        if start > end:
+            return None
+        # Year bounds end at 23:59:59; compare whole days
+        return start.normalize(), end.normalize()
+
+    @classmethod
+    def _available_period(
+        cls,
+        activity_id: str,
+        institution_ids: Optional[List[str]],
+        experiment_ids: List[str],
+        table_id: Any = UNSET,
+        source_ids: Optional[List[str]] = None,
+    ) -> Optional[Tuple[str, str]]:
+        """Return the (first, last) dates ``available_dates`` gives a selection.
+
+        For each requested institution, table and model, the most specific
+        entry is used. An unspecified institution_id, table_id or source_id
+        counts every matching entry, and several experiments use their
+        combined period.
+
+        Parameters
+        ----------
+        activity_id : str
+            The requested activity_id.
+        institution_ids : list of str, optional
+            The requested institution_ids. Empty or None counts every institution.
+        experiment_ids : list of str
+            The requested experiment_ids.
+        table_id : str, optional
+            The requested table_id. Anything but a string counts every table.
+        source_ids : list of str, optional
+            The requested source_ids. Empty or None counts every model.
+
+        Returns
+        -------
+        tuple of str or None
+            The first and last available dates, or None if no entry matches.
+        """
+        ranges = []
+        for exp in experiment_ids:
+            keys = [
+                k for k in cls.available_dates if k[0] == activity_id and k[2] == exp
+            ]
+            institutions = set(institution_ids or []) or {k[1] for k in keys}
+            if isinstance(table_id, str):
+                tables = {table_id}
+            else:
+                tables = {k[3] for k in keys if len(k) > 3} | {None}
+            if source_ids:
+                sources = set(source_ids)
+            else:
+                sources = {k[4] for k in keys if len(k) > 4} | {None}
+            for institution, table, source in product(institutions, tables, sources):
+                for key in (
+                    (activity_id, institution, exp, table, source),
+                    (activity_id, institution, exp, table),
+                    (activity_id, institution, exp),
+                ):
+                    if key in cls.available_dates:
+                        ranges.append(cls.available_dates[key])
+                        break
+        if not ranges:
+            return None
+        return min(r[0] for r in ranges), max(r[1] for r in ranges)
+
+    def _check_time_slice_available(
+        self, query: Dict[str, Any], catalog_name: str
+    ) -> bool:
+        """Check the requested time_slice against ``available_dates``.
+
+        The period comes from ``_available_period``. Fails when the slice
+        falls entirely outside the period and warns when it only partially
+        overlaps. Skipped when the query does not resolve to a known period.
+
+        Parameters
+        ----------
+        query : Dict[str, Any]
+            The user query.
+        catalog_name : str
+            Catalog name used in user-facing messages.
+
+        Returns
+        -------
+        bool
+            False if the time slice falls entirely outside the available data.
+        """
+        dates = self._get_time_slice_dates(query)
+        if dates is None or not self.available_dates:
+            return True
+        start, end = dates
+
+        activity_id = query.get("activity_id", UNSET)
+        experiment_ids = query.get("experiment_id", UNSET)
+        table_id = query.get("table_id", UNSET)
+        source_ids = query.get("source_id", UNSET)
+        institution_ids = query.get("institution_id", UNSET)
+        if not isinstance(activity_id, str) or experiment_ids is UNSET:
+            return True
+        if isinstance(experiment_ids, str):
+            experiment_ids = [experiment_ids]
+        if isinstance(source_ids, str):
+            source_ids = [source_ids]
+        elif source_ids is UNSET or source_ids is None:
+            source_ids = []
+        if isinstance(institution_ids, str):
+            institution_ids = [institution_ids]
+        elif institution_ids is UNSET or institution_ids is None:
+            institution_ids = []
+
+        period = self._available_period(
+            activity_id, institution_ids, experiment_ids, table_id, source_ids
+        )
+        if period is None:
+            logger.debug(
+                "No known time range for activity_id=%s experiment_id=%s "
+                "table_id=%s; skipping time_slice availability check.",
+                activity_id,
+                experiment_ids,
+                table_id,
+            )
+            return True
+
+        first, last = period
+        described = f"{activity_id} {', '.join(experiment_ids)}"
+        if isinstance(table_id, str):
+            described += f" {table_id}"
+        if len(source_ids) == 1:
+            described += f" {source_ids[0]}"
+        requested = f"{start.date()} to {end.date()}"
+
+        if start > pd.Timestamp(last) or end < pd.Timestamp(first):
+            logger.warning(
+                "Time slice (%s) is outside the data available for %s in the "
+                "'%s' catalog, which covers %s to %s. Please choose a time "
+                "slice within the available range.",
+                requested,
+                described,
+                catalog_name,
+                first,
+                last,
+            )
+            return False
+
+        if start < pd.Timestamp(first) or end > pd.Timestamp(last):
+            logger.warning(
+                "Time slice (%s) extends beyond the data available for %s in "
+                "the '%s' catalog (%s to %s). Only the overlapping period will "
+                "be returned.",
+                requested,
+                described,
+                catalog_name,
+                first,
+                last,
+            )
+        return True
