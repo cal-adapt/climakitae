@@ -434,6 +434,70 @@ def get_top_months(da_fs: xr.DataArray, skip_last: bool = False) -> pd.DataFrame
     return result[["month", "simulation", "year"]]
 
 
+def get_local_time_coordinate(time, offset_hours):
+    """Use offset hours to shift a time axis (i.e. shift UTC to local time).
+
+    This is a little complicated because we want to use a cached offset to avoid
+    repeated CSV reads (from the convert_to_local_time processor) and we want
+    to work in a no-leap calendar.
+
+    Parameters
+    ----------
+    time: xr.DataArray
+        The time axis data
+    offset_hours: int
+        The number of hours by which to shift the time.
+
+    Returns
+    -------
+    xr.DataArray
+    """
+    if ((time.dt.month == 2) & (time.dt.day == 29)).any():
+        raise ValueError("Time axis should not contain leap days.")
+
+    time_attrs = time.attrs
+
+    delta = pd.Timedelta(hours=offset_hours)
+
+    t = pd.DatetimeIndex(time.values)
+    orig_year = t.year.to_numpy()
+
+    # Map onto a non-leap reference year so shifting never lands on Feb 29
+    ref_year_int = 1900
+    ref_time = pd.to_datetime(
+        {
+            "year": np.full(len(t), ref_year_int),
+            "month": t.month,
+            "day": t.day,
+            "hour": t.hour,
+            "minute": t.minute,
+            "second": t.second,
+        }
+    )
+    shifted_ref = ref_time + delta
+
+    # Track year rollovers caused by the offset (e.g., 2001-01-01 - 8h -> 2000-12-31)
+    year_shift = (shifted_ref.dt.year - ref_year_int).to_numpy()
+
+    local_time = pd.to_datetime(
+        {
+            "year": orig_year + year_shift,
+            "month": shifted_ref.dt.month,
+            "day": shifted_ref.dt.day,
+            "hour": shifted_ref.dt.hour,
+            "minute": shifted_ref.dt.minute,
+            "second": shifted_ref.dt.second,
+        }
+    )
+
+    local_time_da = xr.DataArray(local_time, dims=["time"], coords={"time": local_time})
+
+    # Reattach any attributes that were present
+    local_time_da = local_time_da.assign_attrs(time_attrs)
+
+    return local_time_da
+
+
 class TMY:
     """Encapsulate the code needed to generate Typical Meteorological Year (TMY) files.
 
@@ -736,6 +800,7 @@ class TMY:
 
         processes = {
             "clip": (self.stn_lat, self.stn_lon),
+            "drop_leap_days": "yes",
         }
 
         if self.warming_level is not UNSET:
@@ -812,9 +877,10 @@ class TMY:
             data = data.sel(simulation=matched_cd_sims)
             data["simulation"] = [sim_mapping[s] for s in matched_cd_sims]
 
-        # Work in local time (cached offset avoids repeated CSV reads)
+        # Now shifting the data from UTC to local time.
         offset_hours = self._get_utc_offset_hours()
-        data["time"] = data.time + pd.Timedelta(hours=offset_hours)
+        local_time = get_local_time_coordinate(data["time"], offset_hours)
+        data = data.assign_coords(time=local_time)
         data.attrs["timezone"] = self._timezone_name
 
         # Get desired time slice in local time
