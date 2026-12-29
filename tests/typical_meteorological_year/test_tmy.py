@@ -45,6 +45,16 @@ def _make_np_time_da(start: str, end: str, step: np.timedelta64) -> xr.DataArray
     return test_array
 
 
+def _expected_non_leap_hours(start_year: int, end_year: int) -> pd.DatetimeIndex:
+    """Return an hourly reference year with no hours during leap day."""
+    idx = pd.date_range(
+        start=f"{start_year}-01-01 00:00:00",
+        end=f"{end_year}-12-31 23:00:00",
+        freq="h",
+    )
+    return idx[~((idx.month == 2) & (idx.day == 29))]
+
+
 class TestFunctionsForTMY:
     """Test the general functions that are not part of the TMY class."""
 
@@ -836,6 +846,90 @@ class TestTMYClass:
             # Hourly 8760 dataset
             assert hasattr(tmy, "_hourly_data")
             assert isinstance(tmy._hourly_data, xr.Dataset)
+
+    @pytest.mark.integration
+    def test_fetch_raw_variable_excludes_leap_days(self):
+        """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
+        # Example span containing leap years (2020 and 2024) and non-leap years
+        lat = 33.56
+        lon = -117.81
+        start_year = 2000
+        end_year = 2001
+        tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
+        result = tmy._fetch_raw_variable("t2", table_id="1hr")
+
+        assert "time" in result.coords, "Returned object must have a 'time' coordinate."
+
+        months = result.time.dt.month.values
+        days = result.time.dt.day.values
+        leap_day_mask = (months == 2) & (days == 29)
+
+        assert not np.any(
+            leap_day_mask
+        ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
+
+    @pytest.mark.integration
+    def test_fetch_raw_variable_with_gwl_excludes_leap_days(self):
+        """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
+        # Example span containing leap years (2020 and 2024) and non-leap years
+        lat = 33.56
+        lon = -117.81
+        warming_level = 2.0
+        tmy = TMY(warming_level=warming_level, latitude=lat, longitude=lon)
+        result = tmy._fetch_raw_variable("t2", table_id="1hr")
+
+        assert "time" in result.coords, "Returned object must have a 'time' coordinate."
+
+        months = result.time.dt.month.values
+        days = result.time.dt.day.values
+        leap_day_mask = (months == 2) & (days == 29)
+
+        assert not np.any(
+            leap_day_mask
+        ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
+
+    @pytest.mark.integration
+    def test_fetch_raw_variable_contains_all_non_leap_hourly_timestamps(self):
+        """Ensure every non-leap hour in the year range is present (365 * 24 per year)."""
+        lat = 33.56
+        lon = -117.81
+        start_year = 2000
+        end_year = 2001
+        tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
+        result = tmy._fetch_raw_variable("t2", table_id="1hr")
+
+        years = np.unique(result.time.dt.year.values)
+        start_year, end_year = int(years.min()), int(years.max())
+
+        actual_tuples = set(
+            zip(
+                result.time.dt.year.values.tolist(),
+                result.time.dt.month.values.tolist(),
+                result.time.dt.day.values.tolist(),
+                result.time.dt.hour.values.tolist(),
+            )
+        )
+
+        expected_index = _expected_non_leap_hours(start_year, end_year)
+        expected_tuples = set(
+            zip(
+                expected_index.year.tolist(),
+                expected_index.month.tolist(),
+                expected_index.day.tolist(),
+                expected_index.hour.tolist(),
+            )
+        )
+
+        missing = expected_tuples - actual_tuples
+        extra = actual_tuples - expected_tuples
+
+        assert (
+            not missing
+        ), f"Missing {len(missing)} non-leap hourly timestamps (e.g., {sorted(missing)[:5]})."
+        assert (
+            not extra
+        ), f"Found {len(extra)} unexpected timestamps (e.g., {sorted(extra)[:5]})."
+        assert len(result.time) == len(years) * 365 * 24
 
     def test_load_all_variables_warming_level_captures_centered_year(self):
         """Check that _sim_centered_years is populated in warming level mode."""
