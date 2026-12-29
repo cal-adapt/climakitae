@@ -226,6 +226,17 @@ myfile_2.nc
 | `_generate_filename` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_generate_filename+path%3Aexport.py&type=code) | Build base filename (location_based or template) |
 | `_get_unique_filename` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_get_unique_filename+path%3Aexport.py&type=code) | Add `_1`, `_2`, ... when target exists |
 | `export_single` | [View on Github](https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3Aexport_single+path%3Aexport.py&type=code) | `match req_format` and call format writer |
+
+## Example: Export a Point to CSV
+
+```python
+from climakitae import ClimateData
+
+data = (ClimateData()
+    .catalog("cadcat")
+    .activity_id("WRF")
+    .institution_id("UCLA")
+    .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
     .processes({
@@ -238,8 +249,7 @@ myfile_2.nc
     })
     .get())
 
-# Writes: sf_daily_max_temp.csv
-# Columns: time, t2max (one row per day)
+# Writes: sf_daily_max_temp.csv.gz
 ```
 
 ## Implementation Details
@@ -268,7 +278,7 @@ above; see the
 for the rationale.
 
 ```python
-data.to_csv(filename)  # Works for time series at single points
+data.to_dataframe().to_csv(filename)  # Use for small results, such as point time series.
 ```
 
 ### Skip Existing
@@ -301,36 +311,38 @@ filename = f"{base}_{lat_str}_{lon_str}.{ext}"
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("WRF")
+    .institution_id("UCLA")
     .variable_id("t2max")
     .table_id("day")
     .grid_label("d03")
     .processes({
         "time_slice": ("2015-01-01", "2015-12-31"),
-        "clip": "Alameda"
+        "clip": "Alameda County"
     })
     .get())
 
 # Export to multiple formats
 data.to_netcdf("alameda_2015.nc")
 data.to_zarr("alameda_2015.zarr")
-data.to_csv("alameda_2015.csv")
 ```
 
 ### Batch Export Loop
 
 ```python
-counties = ["Alameda", "Contra Costa", "Santa Clara"]
+counties = ["Alameda County", "Contra Costa County", "Santa Clara County"]
 for county in counties:
     (ClimateData()
         .catalog("cadcat")
         .activity_id("WRF")
+        .institution_id("UCLA")
         .variable_id("t2max")
         .table_id("day")
         .grid_label("d03")
         .processes({
             "clip": county,
+            "time_slice": (2015, 2015),
             "export": {
-                "filename": f"{county.lower()}_2015",
+                "filename": f"{county.lower().replace(' ', '_')}_2015",
                 "file_format": "NetCDF"
             }
         })

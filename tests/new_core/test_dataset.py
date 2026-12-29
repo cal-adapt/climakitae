@@ -14,6 +14,7 @@ from climakitae.core.constants import UNSET
 from climakitae.new_core.data_access.data_access import DataCatalog
 from climakitae.new_core.dataset import Dataset
 from climakitae.new_core.param_validation.abc_param_validation import ParameterValidator
+from climakitae.new_core.param_validation.cadcat_param_validator import DataValidator
 from climakitae.new_core.processors.abc_data_processor import DataProcessor
 
 
@@ -341,6 +342,75 @@ class TestDatasetExecuteValidation:
             {"temp": (["x", "y"], [[1.0, 2.0], [3.0, 4.0]])},
             coords={"x": [0, 1], "y": [0, 1]},
         )
+
+    @pytest.mark.parametrize(
+        ("processor", "options", "path", "typo"),
+        [
+            ("warming_level", {"warming_levels": [2.0], "window": 10}, "", "window"),
+            ("clip", {"points": [(38, -121)], "seperate": True}, "", "seperate"),
+            ("convert_to_local_time", {"convertt": "yes"}, "", "convertt"),
+            ("export", {"format": "CSV"}, "", "format"),
+            ("time_slice", {"dates": (2000, 2010), "season": "DJF"}, "", "season"),
+            ("bias_adjust_model_to_station", {"window_days": 90}, "", "window_days"),
+            ("metric_calc", {"metrc": "max"}, "", "metrc"),
+            (
+                "metric_calc",
+                {
+                    "thresholds": {
+                        "threshold_value": 2,
+                        "threshold_direction": "below",
+                        "duraton": (1, "day"),
+                    }
+                },
+                ".thresholds",
+                "duraton",
+            ),
+            (
+                "metric_calc",
+                {"one_in_x": {"return_periods": 10, "duration": (3, "day")}},
+                ".one_in_x",
+                "duration",
+            ),
+            (
+                "metric_calc",
+                {
+                    "one_in_x": {
+                        "return_periods": 10,
+                        "variable_preprocessing": {
+                            "precipitation": {"remove_traces": False}
+                        },
+                    }
+                },
+                ".one_in_x.variable_preprocessing.precipitation",
+                "remove_traces",
+            ),
+        ],
+    )
+    def test_unknown_processor_options_stop_before_data_access(
+        self, processor, options, path, typo, caplog
+    ):
+        """Reject misspelled options before retrieving any climate data."""
+        catalog = MagicMock(spec=DataCatalog)
+        catalog.data.search.return_value = ["catalog match"]
+        dataset = (
+            Dataset().with_catalog(catalog).with_param_validator(DataValidator(catalog))
+        )
+
+        result = dataset.execute(
+            {
+                "_catalog_key": "cadcat",
+                "catalog": "cadcat",
+                "activity_id": "LOCA2",
+                "table_id": "day",
+                "grid_label": "d03",
+                "variable_id": "tasmax",
+                "processes": {processor: options},
+            }
+        )
+
+        assert result is None
+        catalog.get_data.assert_not_called()
+        assert f"Unknown keys in processes.{processor}{path}: ['{typo}']" in caplog.text
 
     def test_execute_validation_success(self):
         """Test execute with validator that returns valid query."""

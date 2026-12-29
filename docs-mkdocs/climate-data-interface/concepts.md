@@ -46,7 +46,7 @@ cd.catalog("cadcat")           # Cal-Adapt's main collection
 # Step 2: Choose downscaling method
 cd.activity_id("WRF")          # Dynamical downscaling (vs. "LOCA2" for statistical)
 
-# Step 3: Narrow by institution (optional, WRF specific)
+# Step 3: Choose the institution (required for WRF)
 cd.institution_id("UCLA")      # UCLA produced these WRF runs
 
 # Step 4: Choose emissions scenario
@@ -187,6 +187,7 @@ ClimateData returns **lazy-loaded datasets** that don't consume memory or downlo
 ```python
 # This line does NOT download or load data into memory
 data = (cd
+    .catalog("cadcat").activity_id("LOCA2").table_id("mon").grid_label("d03")
     .variable_id("tasmax")
     .processes({"time_slice": ("2015-01-01", "2050-12-31")})
     .get())
@@ -206,8 +207,8 @@ Only these operations actually compute and load data:
 result = data["tasmax"].mean(dim=["lat", "lon"]).compute()
 
 # Or implicitly (common operations trigger compute)
-plot = data["tasmax"].isel(time=0).plot()  # plotting triggers load
-df = data.to_pandas()                       # conversion triggers load
+plot = data["tasmax"].isel(sim=0, time=0).plot()
+df = data.isel(sim=0, time=0).to_dataframe()
 ```
 
 ### Why Lazy Evaluation Matters
@@ -231,7 +232,9 @@ data_full = data["tasmax"].compute()
 temp_mean = data_full.sel(lat=slice(34, 36), lon=slice(-120, -118)).mean()
 
 # ✅ GOOD: Use processors to subset in the query
-data = (cd.variable_id("tasmax")
+data = (cd
+    .catalog("cadcat").activity_id("LOCA2").table_id("mon").grid_label("d03")
+    .variable_id("tasmax")
     .processes({"clip": ((34, 36), (-120, -118))})
     .get())
 temp_mean = data["tasmax"].mean().compute()
@@ -254,10 +257,13 @@ ClimateData uses two complementary libraries:
 
 ```python
 # Both use the same API
-data = cd.variable_id("tasmax").get()
+data = (cd
+    .catalog("cadcat").activity_id("LOCA2").table_id("mon").grid_label("d03")
+    .variable_id("tasmax")
+    .get())
 
 # Inspect the task graph (shows pending operations)
-print(data["tasmax"].dask)
+print(data["tasmax"].data.dask)
 
 # Control parallelism
 import dask
@@ -306,8 +312,9 @@ from climakitae import ClimateData
 
 cd = ClimateData()
 
-# Query data around 2°C global warming
+# Query three global warming levels.
 data = (cd
+    .catalog("cadcat").activity_id("LOCA2").table_id("day").grid_label("d03")
     .variable_id("tasmax")
     .processes({
         "warming_level": {
@@ -317,8 +324,8 @@ data = (cd
     })
     .get())
 
-# Result has data centered on when each model crosses that warming level
-print(data["tasmax"].shape)  # Time dimension spans the warming window
+# The time_delta dimension spans the window around each crossing.
+print(data.sizes["time_delta"])
 ```
 
 ### GWL Advantages
@@ -335,15 +342,17 @@ print(data["tasmax"].shape)  # Time dimension spans the warming window
 Not all model-scenario combinations reach all warming levels:
 
 ```python
-# Some models never reach 4°C warming in SSP2-4.5
+# Query 4°C warming without setting experiment_id.
 data = (cd
-    .experiment_id("ssp245")
+    .catalog("cadcat").activity_id("LOCA2").table_id("day").grid_label("d03")
+    .variable_id("tasmax")
     .processes({"warming_level": {"warming_levels": [4.0]}})
     .get())
 
-# Result may be NaN if model doesn't reach 4°C
-if data.isnull().all():
-    print("This model does not warm to 4°C in SSP2-4.5")
+# Some scenarios have no simulations with a complete 4°C window.
+if data is not None:
+    ssp245 = data.isel(sim=data["sim"].str.contains("_ssp245_"))
+    print(f"SSP2-4.5 simulations returned: {ssp245.sizes['sim']}")
 ```
 
 ### GWL Window Interpretation
@@ -378,14 +387,13 @@ data = (cd
     .catalog("cadcat")           # Cal-Adapt data
     .activity_id("WRF")          # Dynamical downscaling
     .institution_id("UCLA")      # UCLA WRF runs
-    .experiment_id("ssp370")     # High emissions scenario
     .table_id("day")             # Daily data
     .grid_label("d03")           # 3km resolution
     .variable_id("t2max")           # WRF max temperature (LOCA2 uses 'tasmax')
     
     # 2. Use processors to subset (maintains lazy eval)
     .processes({
-        "clip": "Los Angeles",   # Spatial subset
+        "clip": "Los Angeles County",
         "warming_level": {       # Use GWL instead of calendar years
             "warming_levels": [2.0],
             "warming_level_window": 10
@@ -395,10 +403,12 @@ data = (cd
 
 # 3. Now compute what you need (triggers lazy evaluation)
 # Calculate mean at 2°C warming
-mean_temp = data["t2max"].mean(dim=["lat", "lon", "time"]).compute()
+mean_temp = data["t2max"].mean(dim=["x", "y", "time_delta"]).compute()
 
 # Plot one snapshot
-data["t2max"].isel(sim=0, time=0).plot(cmap="RdYlBu_r")
+data["t2max"].sel(warming_level=2.0, time_delta=0).isel(sim=0).plot(
+    x="lon", y="lat", cmap="RdYlBu_r"
+)
 plt.title("Temperature at 2°C Global Warming - LA")
 plt.show()
 ```

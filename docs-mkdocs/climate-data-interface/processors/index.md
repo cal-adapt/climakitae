@@ -12,6 +12,11 @@ All available processors, listed in execution order (lowest priority first).
 
 The **registry key** is the string you pass to `.processes({...})`. It is not always identical to the source filename — for example, the concatenation processor is registered under the key `"concat"`.
 
+Use only the listed option names in each processor configuration, including nested settings.
+If a configuration contains an unknown option, `.get()` logs its configuration path and the accepted keys.
+The query returns `None` before it retrieves climate data.
+For example, use `warming_level_window`, not `window`, in the `warming_level` configuration.
+
 | Registry key | Priority | Page | Purpose |
 |--------------|---------:|------|---------|
 | `filter_unadjusted_models` | 0 | [filter_unadjusted_models](filter_unadjusted_models.md) | Filter models by a-priori bias-adjustment status (default: enabled for WRF) |
@@ -26,7 +31,7 @@ The **registry key** is the string you pass to `.processes({...})`. It is not al
 | `time_slice` | 150 | [time_slice](time_slice.md) | Temporal subsetting by date range and optional season |
 | `metric_calc` | 7500 | [metric_calc](metric_calc.md) | Derived metrics, threshold exceedance, and 1-in-X return-period analysis |
 | `update_attributes` | 9998 | [update_attributes](update_attributes.md) | Update dataset/variable attributes |
-| `export` | 9999 | [export](export.md) | Write to NetCDF, Zarr, CSV, or GeoTIFF |
+| `export` | 9999 | [export](export.md) | Write to NetCDF, Zarr, or CSV |
 
 ## Execution Order
 

@@ -485,6 +485,8 @@ def register_user_function(
 
     Examples
     --------
+    >>> from climakitae import ClimateData
+    >>>
     >>> def calc_temp_range(ds):
     ...     ds['temp_range'] = ds.tasmax - ds.tasmin
     ...     ds['temp_range'].attrs = {'units': 'K', 'long_name': 'Diurnal Range'}
@@ -498,8 +500,13 @@ def register_user_function(
     ...     units='K'
     ... )
     ...
-    >>> # Now query it directly
-    >>> data = cd.catalog("cadcat").variable_id("temp_range").get()
+    >>> data = (ClimateData()
+    ...         .catalog("cadcat")
+    ...         .activity_id("LOCA2")
+    ...         .table_id("day")
+    ...         .grid_label("d03")
+    ...         .variable_id("temp_range")
+    ...         .get())
 
     Notes
     -----

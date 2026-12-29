@@ -42,6 +42,7 @@ ClimateData().show_derived_variables()
 ## Register your own derived variable
 
 ```python
+from climakitae import ClimateData
 from climakitae.new_core.derived_variables import register_user_function
 
 def calc_temp_range(ds):
@@ -59,6 +60,8 @@ register_user_function(
 data = (ClimateData()
     .catalog("cadcat")
     .activity_id("LOCA2")
+    .source_id("ACCESS-CM2")
+    .experiment_id("historical")
     .table_id("day")
     .grid_label("d03")
     .variable_id("temp_range")

@@ -4,13 +4,29 @@ import datetime
 import difflib
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 import pandas as pd
 
 # Module logger
 logger = logging.getLogger(__name__)
+
+
+def _validate_option_keys(
+    value: Mapping[Any, object], path: str, allowed: set[str]
+) -> bool:
+    """Reject unknown keys in a fixed processor option dictionary."""
+    unknown = value.keys() - allowed
+    if unknown:
+        logger.warning(
+            "Unknown keys in processes.%s: %s. Accepted keys: %s.",
+            path,
+            sorted(unknown, key=repr),
+            sorted(allowed),
+        )
+        return False
+    return True
 
 
 def _get_closest_options(val, valid_options, cutoff=0.59):
