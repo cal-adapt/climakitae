@@ -1118,17 +1118,40 @@ def _epw_format_data(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _tmy_8760_size_check(df: pd.DataFrame) -> pd.DataFrame:
-    """Checks the size of the TMY dataframe for export to ensure that it is explicitly 8760 in size.
+    """Do quality control checks on the time axis of the TMY dataframe for export.
+
+    Checks that:
+    1. No Feb 29 in the dataframe time axis.
+    2. All timestamps are unique.
+    3. Size of the TMY dataframe is explicitly 8760 in size.
 
     Parameters
     ----------
     df : pd.DataFrame
         Dataframe of TMY to export
 
+    Returns
+    -------
+    None
+
+    Raises
+    ------
+    ValueError
+        If any of Checks 1-3 fail.
+
     """
-    if len(df) != 8760:
+    if ((df.time.dt.month == 2) & (df.time.dt.day == 29)).any():
+        raise ValueError("TMY/XMY time column must not contain leap days.")
+
+    if not df.time.is_unique:
+        raise ValueError("TMY/XMY time column contains duplicate time stamps.")
+
+    df_no_duplicates = df.copy(deep=True)
+    df_no_duplicates = df_no_duplicates.drop_duplicates(subset=["time"], keep="first")
+
+    if len(df_no_duplicates) != 8760:
         raise ValueError(
-            "Error: The size of the input dataframe ({}) does not comform to standard 8760 size".format(
+            "The size of the input dataframe ({}) does not comform to standard 8760 size".format(
                 len(df)
             )
         )
