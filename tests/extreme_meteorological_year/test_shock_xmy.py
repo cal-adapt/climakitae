@@ -577,8 +577,8 @@ class TestXMYClass:
         # Example span containing leap years (2020 and 2024) and non-leap years
         lat = 33.56
         lon = -117.81
-        start_year = 2000
-        end_year = 2001
+        start_year = 2020
+        end_year = 2025
         extreme = "hot"
         xmy = shock_XMY(
             extreme=extreme,
@@ -602,7 +602,6 @@ class TestXMYClass:
     @pytest.mark.integration
     def test_fetch_raw_variable_with_gwl_excludes_leap_days(self):
         """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
-        # Example span containing leap years (2020 and 2024) and non-leap years
         lat = 33.56
         lon = -117.81
         warming_level = 2.0
