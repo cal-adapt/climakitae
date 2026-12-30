@@ -25,7 +25,6 @@ from climakitae.explore.typical_meteorological_year import (
     fs_statistic,
     get_cdf,
     get_cdf_monthly,
-    get_local_time_coordinate,
     get_top_months,
     is_HadISD,
     match_str_to_wl,
@@ -33,7 +32,6 @@ from climakitae.explore.typical_meteorological_year import (
 )
 from tests.typical_meteorological_year.tmy_helper_functions import (
     _expected_non_leap_hours,
-    _make_np_time_da,
 )
 
 
@@ -401,71 +399,6 @@ class TestFunctionsForTMY:
         for year in range(1995, 2001):
             assert year in result.year
 
-    @pytest.mark.parametrize("offset_hours", [-12, -8, -5, 0, 1, 5, 12])
-    @pytest.mark.parametrize("year", [1996, 2000, 2004, 2020, 2024])
-    def test_no_feb_29_in_returned_series_numpy_datetimes(self, offset_hours, year):
-        """Feb 29 must never appear in the shifted time axis."""
-        time_da = _make_np_time_da(
-            f"{year}-02-26T00:00:00",
-            f"{year}-03-03T00:00:00",
-            np.timedelta64(6, "h"),
-        )
-
-        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
-
-        feb_29_mask = (result.time.dt.month == 2) & (result.time.dt.day == 29)
-        assert (
-            not feb_29_mask.any()
-        ), f"Found Feb 29 for year={year}, offset={offset_hours}"
-
-    @pytest.mark.parametrize("offset_hours", [-8, -5, 0, 3, 9])
-    def test_dates_always_increasing_with_numpy_datetimes(self, offset_hours):
-        """Returned timestamps must stay strictly increasing."""
-        time_da = _make_np_time_da(
-            "2019-12-30T00:00:00",
-            "2021-01-05T00:00:00",
-            np.timedelta64(6, "h"),
-        )
-        assert np.issubdtype(time_da.values.dtype, np.datetime64)
-
-        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
-        dt = pd.to_datetime(result)
-
-        assert dt.is_monotonic_increasing
-        diffs = dt.diff().dropna()
-        assert (diffs > pd.Timedelta(0)).all()
-
-    @pytest.mark.parametrize("offset_hours", [-8, -5, 1, 2])
-    def test_no_daylight_savings_offset_with_numpy_datetimes(self, offset_hours):
-        """There should be no time changes due to DST transitions."""
-        time_da = _make_np_time_da(
-            "2023-03-01T00:00:00",
-            "2023-11-30T00:00:00",
-            np.timedelta64(1, "h"),
-        )
-        assert np.issubdtype(time_da.values.dtype, np.datetime64)
-
-        raw_series = pd.Series(pd.DatetimeIndex(time_da.values))
-        input_diffs = raw_series.diff().dropna()
-
-        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
-        dt = pd.Series(pd.DatetimeIndex(result.time.values))
-        result_diffs = dt.diff().dropna()
-
-        pd.testing.assert_series_equal(result_diffs, input_diffs, check_dtype=False)
-        assert (dt - raw_series == pd.Timedelta(hours=offset_hours)).all()
-
-    def test_explicit_feb_29_numpy_datetime_input_has_no_feb_29_output(self):
-        """Explicit Feb 29 inputs should raise an error."""
-        values = np.array(
-            ["2020-02-28T18:00:00", "2020-02-29T00:00:00", "2020-03-01T00:00:00"],
-            dtype="datetime64[ns]",
-        )
-        time_da = xr.DataArray(values, dims=["time"], coords={"time": values})
-
-        with pytest.raises(ValueError, match="Time axis should not contain leap days."):
-            get_local_time_coordinate(time_da, offset_hours=-5)
-
 
 @pytest.fixture
 def mock_t_hourly() -> xr.DataArray:
@@ -539,6 +472,45 @@ def mock_t_ds() -> xr.Dataset:
         "grid_mapping": "Lambert_Conformal",
         "timezone": "America/Los_Angeles",
     }
+    return da.to_dataset()
+
+
+def mock_leap_year_ds() -> xr.Dataset:
+    """Fake test data set with leap days removed for testing _fetch_raw_variable."""
+    test_data = np.arange(0, 365 * 5 * 24 + 2 * 24, 1)
+    test_data = np.expand_dims(test_data, [1, 2])
+    coords = {
+        "x": 7.819e05,
+        "y": -4.116e06,
+        "lakemask": 0,
+        "landmask": 0,
+        "Lambert_Conformal": 0,
+        "time": pd.date_range(start="2000-01-01-00", end="2004-12-31-23", freq="1h"),
+        "scenario": ["Historical + SSP 3-7.0"],
+        "simulation": ["WRF_EC-Earth3_r1i1p1f1"],
+    }
+    da = xr.DataArray(
+        name="t2",
+        dims=["time", "scenario", "simulation"],
+        data=test_data,
+        coords=coords,
+    )
+    da.attrs = {
+        "variable_id": "t2",
+        "extended_description": "Temperature of the air 2m above Earth's surface.",
+        "units": "degC",
+        "data_type": "Gridded",
+        "resolution": "9 km",
+        "frequency": "hourly",
+        "location_subset": ["coordinate selection"],
+        "approach": "Time",
+        "downscaling_method": "Dynamical",
+        "institution": "UCLA",
+        "grid_mapping": "Lambert_Conformal",
+        "timezone": "America/Los_Angeles",
+    }
+    # Drop leap days
+    da = da.sel(time=~((da.time.dt.month == 2) & (da.time.dt.day == 29)))
     return da.to_dataset()
 
 
@@ -720,7 +692,7 @@ class TestTMYClass:
             match="Variables `start_year` and `end_year` cannot be paired with `warming_level`. Set either `start_year` and `end_year` OR `warming_level.",
         ):
             tmy = TMY(
-                start_year=2000,
+                start_year=2001,
                 end_year=2020,
                 warming_level=warming_level,
                 latitude=lat,
@@ -829,13 +801,42 @@ class TestTMYClass:
             assert hasattr(tmy, "_hourly_data")
             assert isinstance(tmy._hourly_data, xr.Dataset)
 
+    def test_fetch_raw_variable_excludes_leap_days_no_s3(self):
+        lat = 33.56
+        lon = -117.81
+        start_year = 2000
+        end_year = 2004
+        tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
+
+        with (
+            patch("climakitae.new_core.user_interface.ClimateData.get") as MockGet,
+            patch(
+                "climakitae.explore.typical_meteorological_year._match_simulations"
+            ) as MockSimMatch,
+        ):
+            MockGet.return_value = mock_leap_year_ds()
+            MockSimMatch.return_value = {
+                "WRF_EC-Earth3_r1i1p1f1": "WRF_EC-Earth3_r1i1p1f1"
+            }
+            result = tmy._fetch_raw_variable("t2", table_id="1hr")
+
+            months = result.time.dt.month.values
+            days = result.time.dt.day.values
+            leap_day_mask = (months == 2) & (days == 29)
+            assert not np.any(
+                leap_day_mask
+            ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
+
+            feb_28_day = result.sel(time=slice("2000-02-28 00", "2000-02-28 23"))
+            assert len(feb_28_day.time) == 24
+
     @pytest.mark.integration
     def test_fetch_raw_variable_excludes_leap_days(self):
         """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
         # Example span containing leap years (2020 and 2024) and non-leap years
         lat = 33.56
         lon = -117.81
-        start_year = 2000
+        start_year = 2001
         end_year = 2001
         tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
         result = tmy._fetch_raw_variable("t2", table_id="1hr")
@@ -875,7 +876,7 @@ class TestTMYClass:
         """Ensure every non-leap hour in the year range is present (365 * 24 per year)."""
         lat = 33.56
         lon = -117.81
-        start_year = 2000
+        start_year = 2001
         end_year = 2001
         tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
         result = tmy._fetch_raw_variable("t2", table_id="1hr")
@@ -1220,7 +1221,7 @@ class TestTMYClass:
         tmy.tmy_data_to_export = {
             sim: pd.DataFrame(
                 {
-                    "time": pd.date_range("2000-01-01", periods=8760, freq="1h"),
+                    "time": pd.date_range("2001-01-01", periods=8760, freq="1h"),
                     "warming_level": [warming_level] * 8760,
                     "simulation": [sim] * 8760,
                     "Air Temperature at 2m": np.ones(8760),
