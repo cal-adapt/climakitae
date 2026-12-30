@@ -348,7 +348,8 @@ class TestHiddenFunctions:
 
 class TestTMYHiddenFunctions:
 
-    def test__tmy_8760_size_check(self):
+    def test__tmy_8760_size_check_duplicate_time(self):
+        """Check that TMY with any duplicated time stamps will raise exception."""
         datelist = pd.date_range(
             datetime.datetime(2023, 1, 1, 0),
             datetime.datetime(2023, 12, 31, 23),
@@ -366,8 +367,46 @@ class TestTMYHiddenFunctions:
         # Make sure test data length is not 8760
         assert len(df) == 8761
 
+        # Duplicate time stamp should raise exception
+        with pytest.raises(
+            ValueError, match="TMY/XMY time column contains duplicate time stamps."
+        ):
+            export._tmy_8760_size_check(df)
+
+    def test__tmy_8760_size_check_feb_29(self):
+        """Check that TMY with a leap day will raise exception."""
+        datelist = pd.date_range(
+            datetime.datetime(2000, 1, 1, 0),
+            datetime.datetime(2000, 12, 31, 23),
+            freq="h",
+        )  # Year with leap day
+        df = pd.DataFrame(datelist, columns=["time"])
+        df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
+
+        # Time axis with Feb 29 should raise exception
+        with pytest.raises(
+            ValueError, match="TMY/XMY time column must not contain leap days."
+        ):
+            export._tmy_8760_size_check(df)
+
+    def test__tmy_8760_size_check_invalid_length(self):
+        """Test that TMY with incorrect length raises exception."""
+        datelist = pd.date_range(
+            datetime.datetime(2023, 1, 1, 0),
+            datetime.datetime(2024, 1, 1, 0),
+            freq="h",
+        )  # Add extra, non-duplicate hour
+        df = pd.DataFrame(datelist, columns=["time"])
+        df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
+
+        # Make sure test data length is not 8760
+        assert len(df) == 8761
+
         # Invalid length should raise exception
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValueError,
+            match="The size of the input dataframe \(8761\) does not comform to standard 8760 size",
+        ):
             export._tmy_8760_size_check(df)
 
     def test__epw_format_data(self):
