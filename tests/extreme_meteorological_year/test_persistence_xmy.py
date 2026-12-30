@@ -16,9 +16,12 @@ from scipy.optimize import OptimizeWarning
 
 from climakitae.core.constants import UNSET
 from climakitae.explore.extreme_meteorological_year import (
-    reformatted_time_coordinate,
-    persistence_XMY,
     persistence_get_top_hours,
+    persistence_XMY,
+    reformatted_time_coordinate,
+)
+from tests.typical_meteorological_year.tmy_helper_functions import (
+    _expected_non_leap_hours,
 )
 
 
@@ -33,16 +36,6 @@ def _make_picked(years, hours_of_year):
         },
         dims=["time"],
     )
-
-
-def _expected_non_leap_hours(start_year: int, end_year: int) -> pd.DatetimeIndex:
-    """Return an hourly reference year with no hours during leap day."""
-    idx = pd.date_range(
-        start=f"{start_year}-01-01 00:00:00",
-        end=f"{end_year}-12-31 23:00:00",
-        freq="h",
-    )
-    return idx[~((idx.month == 2) & (idx.day == 29))]
 
 
 class TestFunctionsForXMY:

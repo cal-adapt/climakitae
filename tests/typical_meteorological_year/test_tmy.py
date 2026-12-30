@@ -25,34 +25,16 @@ from climakitae.explore.typical_meteorological_year import (
     fs_statistic,
     get_cdf,
     get_cdf_monthly,
+    get_local_time_coordinate,
     get_top_months,
     is_HadISD,
     match_str_to_wl,
     remove_pinatubo_years,
-    get_local_time_coordinate,
 )
-
-
-def _make_np_time_da(start: str, end: str, step: np.timedelta64) -> xr.DataArray:
-    """Generate an hourly time series with no leap day timestamps in numpy datetime64 format."""
-    start_dt = np.datetime64(start, "ns")
-    end_dt = np.datetime64(end, "ns")
-    values = np.arange(start_dt, end_dt, step, dtype="datetime64[ns]")
-    test_array = xr.DataArray(values, dims=["time"], coords={"time": values})
-    test_array = test_array.sel(
-        time=~((test_array.time.dt.month == 2) & (test_array.time.dt.day == 29))
-    )
-    return test_array
-
-
-def _expected_non_leap_hours(start_year: int, end_year: int) -> pd.DatetimeIndex:
-    """Return an hourly reference year with no hours during leap day."""
-    idx = pd.date_range(
-        start=f"{start_year}-01-01 00:00:00",
-        end=f"{end_year}-12-31 23:00:00",
-        freq="h",
-    )
-    return idx[~((idx.month == 2) & (idx.day == 29))]
+from tests.typical_meteorological_year.tmy_helper_functions import (
+    _expected_non_leap_hours,
+    _make_np_time_da,
+)
 
 
 class TestFunctionsForTMY:
