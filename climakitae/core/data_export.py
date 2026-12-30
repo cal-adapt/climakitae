@@ -1140,7 +1140,11 @@ def _tmy_8760_size_check(df: pd.DataFrame) -> pd.DataFrame:
         If any of Checks 1-3 fail.
 
     """
-    if ((df.time.dt.month == 2) & (df.time.dt.day == 29)).any():
+    # Time is in string format, to change to datetime to check dates
+    if (
+        (pd.to_datetime(df["time"]).dt.month == 2)
+        & (pd.to_datetime(df["time"]).dt.day == 29)
+    ).any():
         raise ValueError("TMY/XMY time column must not contain leap days.")
 
     if not df.time.is_unique:
@@ -1241,7 +1245,7 @@ def write_tmy_file(
     if "simulation" in df.columns and "sim" not in df.columns:
         df = df.rename(columns={"simulation": "sim"})
 
-    # size check on TMY dataframe
+    # size and date check on TMY dataframe
     _tmy_8760_size_check(df)
 
     # Normalize time format: Use consistent "%Y-%m-%d %H:%M" strings so

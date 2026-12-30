@@ -362,6 +362,7 @@ class TestTMYHiddenFunctions:
             + datelist[7500:8761].to_list()
         )
         df = pd.DataFrame(newtimes, columns=["time"])
+        df["time"] = df["time"].dt.strftime("%Y-%m-%d %H:%M")
         df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
 
         # Make sure test data length is not 8760
@@ -381,6 +382,7 @@ class TestTMYHiddenFunctions:
             freq="h",
         )  # Year with leap day
         df = pd.DataFrame(datelist, columns=["time"])
+        df["time"] = df["time"].dt.strftime("%Y-%m-%d %H:%M")
         df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
 
         # Time axis with Feb 29 should raise exception
@@ -397,6 +399,7 @@ class TestTMYHiddenFunctions:
             freq="h",
         )  # Add extra, non-duplicate hour
         df = pd.DataFrame(datelist, columns=["time"])
+        df["time"] = df["time"].dt.strftime("%Y-%m-%d %H:%M")
         df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
 
         # Make sure test data length is not 8760
