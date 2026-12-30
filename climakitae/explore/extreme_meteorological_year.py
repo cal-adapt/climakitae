@@ -5,18 +5,27 @@ Functions for Shock and Persistence Extreme Meteorological Year creation.
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from dask.diagnostics import ProgressBar
 import numpy as np
 import pandas as pd
 import pytz
 import xarray as xr
+from dask.diagnostics import ProgressBar
 from scipy import optimize
 from timezonefinder import TimezoneFinder
 from tqdm.auto import tqdm  # Progress bar
 
-from climakitae.core.constants import UNSET, LAST_HOUR_OF_FEB
-
+from climakitae.core.constants import LAST_HOUR_OF_FEB, UNSET
 from climakitae.core.data_export import write_tmy_file
+from climakitae.explore.typical_meteorological_year import (
+    _get_hadisd_stations,
+    _match_simulations,
+    _squeeze_keep_simulation,
+    get_cdf,
+    get_cdf_monthly,
+    is_HadISD,
+    match_str_to_wl,
+    remove_pinatubo_years,
+)
 from climakitae.new_core.user_interface import ClimateData
 from climakitae.tools.derived_variables import (
     compute_dewpointtemp,
@@ -24,18 +33,7 @@ from climakitae.tools.derived_variables import (
     compute_wind_dir,
     compute_wind_mag,
 )
-
-from climakitae.explore.typical_meteorological_year import (
-    is_HadISD,
-    get_cdf,
-    remove_pinatubo_years,
-    match_str_to_wl,
-    get_cdf_monthly,
-    _get_hadisd_stations,
-    get_local_time_coordinate,
-    _match_simulations,
-    _squeeze_keep_simulation,
-)
+from climakitae.util.utils import get_local_time_coordinate
 
 
 def find_hot_cold_extreme_from_median(
