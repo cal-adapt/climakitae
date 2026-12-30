@@ -599,7 +599,8 @@ class shock_XMY:
             data = data.sel(simulation=matched_cd_sims)
             data["simulation"] = [sim_mapping[s] for s in matched_cd_sims]
 
-        # Now shifting the data from UTC to local time.
+        # Now shifting the data from UTC to local time. Using a cached offset
+        # instead of the convert_to_local_time processor for speed.
         offset_hours = self._get_utc_offset_hours()
         local_time = get_local_time_coordinate(data["time"], offset_hours)
         data = data.assign_coords(time=local_time)
@@ -1722,7 +1723,8 @@ class persistence_XMY:
             data = data.sel(simulation=matched_cd_sims)
             data["simulation"] = [sim_mapping[s] for s in matched_cd_sims]
 
-        # Now shifting the data from UTC to local time.
+        # Now shifting the data from UTC to local time. Using a cached offset
+        # instead of the convert_to_local_time processor for speed.
         offset_hours = self._get_utc_offset_hours()
         local_time = get_local_time_coordinate(data["time"], offset_hours)
         data = data.assign_coords(time=local_time)
