@@ -408,7 +408,7 @@ class TestTMYHiddenFunctions:
         # Invalid length should raise exception
         with pytest.raises(
             ValueError,
-            match="The size of the input dataframe \(8761\) does not comform to standard 8760 size",
+            match="The size of the input dataframe \(8761\) does not conform to standard 8760 size",
         ):
             export._tmy_8760_size_check(df)
 

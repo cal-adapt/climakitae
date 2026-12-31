@@ -1142,7 +1142,7 @@ def _tmy_8760_size_check(df: pd.DataFrame) -> None:
     """
     # Time is in string format, to change to datetime to check dates
     df_dt = pd.to_datetime(df["time"])
-    if (df_dt.dt.month == 2 & df_dt.dt.day == 29).any():
+    if ((df_dt.dt.month == 2) & (df_dt.dt.day == 29)).any():
         raise ValueError("TMY/XMY time column must not contain leap days.")
 
     if not df.time.is_unique:
