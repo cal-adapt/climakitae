@@ -14,7 +14,7 @@ from climakitae.core.constants import (
     UNSET,
 )
 from climakitae.new_core.data_access.data_access import DataCatalog
-from climakitae.new_core.processors._one_in_x import _OneInXMixin
+from climakitae.new_core.processors._one_in_x import ReturnPeriodFitter
 from climakitae.new_core.processors.abc_data_processor import (
     DataProcessor,
     register_processor,
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 @register_processor("metric_calc", priority=7500)
-class MetricCalc(_OneInXMixin, DataProcessor):
+class MetricCalc(DataProcessor):
     """
     Calculate metrics (min, max, mean, median), percentiles, and 1-in-X return values on data.
 
@@ -184,26 +184,16 @@ class MetricCalc(_OneInXMixin, DataProcessor):
 
         # 1-in-X parameters
         self.one_in_x_config = value.get("one_in_x", UNSET)
-        if self.one_in_x_config is not UNSET:
-            self._setup_one_in_x_parameters()
+        self.return_period_fitter = (
+            UNSET
+            if self.one_in_x_config is UNSET
+            else ReturnPeriodFitter(self.one_in_x_config)
+        )
 
         # Threshold exceedance parameters
         self.thresholds = value.get("thresholds", UNSET)
         if self.thresholds is not UNSET:
             self._setup_threshold_parameters()
-
-    def __getstate__(self) -> dict[str, Any]:
-        """Return picklable state for worker processes.
-
-        Returns
-        -------
-        dict[str, Any]
-            Instance state without the data catalog, which holds live
-            connections that cannot be pickled and is not needed for fitting.
-        """
-        state = self.__dict__.copy()
-        state["_catalog"] = UNSET
-        return state
 
     def _setup_threshold_parameters(self) -> None:
         """Validate and store threshold exceedance config."""
@@ -284,7 +274,7 @@ class MetricCalc(_OneInXMixin, DataProcessor):
         if self.thresholds is not UNSET:
             process_fn = self._calculate_threshold_single
         elif self.one_in_x_config is not UNSET:
-            process_fn = self._calculate_one_in_x_single
+            process_fn = self.return_period_fitter.fit
         else:
             process_fn = lambda data: self._calculate_metrics_single(
                 data,
@@ -719,24 +709,9 @@ class MetricCalc(_OneInXMixin, DataProcessor):
                 f"{' and '.join(description_parts)}."
             )
         elif self.one_in_x_config is not UNSET:
-            # 1-in-X calculations
-            if self.return_periods is not UNSET:
-                return_periods_str = ", ".join(map(str, self.return_periods))
-                description_parts.append(
-                    f"1-in-X return values for periods [{return_periods_str}] were "
-                    f"calculated using {self.distribution} distribution with "
-                    f"{self.extremes_type} extremes over {self.event_duration[0]} {self.event_duration[1]} events"
-                )
-            elif self.return_values is not UNSET:
-                return_values_str = ", ".join(map(str, self.return_values))
-                description_parts.append(
-                    f"1-in-X return periods for values [{return_values_str}] were "
-                    f"calculated using {self.distribution} distribution with "
-                    f"{self.extremes_type} extremes over {self.event_duration[0]} {self.event_duration[1]} events"
-                )
             transformation_description = (
                 f"Process '{self.name}' applied to the data. "
-                f"{' and '.join(description_parts)}."
+                f"{self.return_period_fitter.describe()}."
             )
         else:
             # Regular metric calculations

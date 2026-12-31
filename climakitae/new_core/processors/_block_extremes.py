@@ -752,13 +752,17 @@ def _set_block_maxima_attributes(
     Notes
     -----
     Attributes include processing parameters and method documentation
-    for reproducibility and data provenance tracking.
+    for reproducibility and data provenance tracking. Options left as
+    ``UNSET`` are omitted, because netCDF cannot serialize the sentinel.
 
     """
-    attrs = {
+    options = {
         "duration": duration,
         "groupby": groupby,
         "grouped_duration": grouped_duration,
+    }
+    attrs = {
+        **{key: value for key, value in options.items() if value is not UNSET},
         "extreme_value_extraction_method": "block maxima",
         "block_size": f"{block_size} year",
         "timeseries_type": f"block {extremes_type} series",

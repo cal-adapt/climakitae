@@ -34,24 +34,37 @@ from climakitae.util.utils import add_dummy_time_to_wl
 logger = logging.getLogger(__name__)
 
 
-class _OneInXMixin:
-    """1-in-X return-period methods for :class:`MetricCalc`.
+class ReturnPeriodFitter:
+    """Fit extreme value distributions for 1-in-X return periods and values.
 
-    The mixin reads the 1-in-X settings that ``MetricCalc.__init__`` stores on
-    ``self``. It has no state of its own and is not used alone.
+    The fitter owns the ``one_in_x`` settings of ``metric_calc``, the bootstrap
+    random streams, and the worker count. :class:`MetricCalc` creates one fitter
+    and calls :meth:`fit` on each dataset.
+
+    Parameters
+    ----------
+    config : dict
+        The ``one_in_x`` configuration. Exactly one of ``return_periods`` or
+        ``return_values`` is required. See :class:`MetricCalc` for all keys.
+
+    Raises
+    ------
+    ValueError
+        If neither or both of ``return_periods`` and ``return_values`` are set,
+        or if they are not a number, list, tuple, or array.
     """
 
-    def _setup_one_in_x_parameters(self):
-        """Setup parameters for 1-in-X calculations."""
-        # Type guard to ensure one_in_x_config is not None
-        if self.one_in_x_config is UNSET:
-            raise ValueError(
-                "one_in_x_config cannot be UNSET when calling _setup_one_in_x_parameters"
-            )
+    def __init__(self, config: dict):
+        """Store the 1-in-X settings and start the bootstrap streams.
 
+        Parameters
+        ----------
+        config : dict
+            The ``one_in_x`` configuration.
+        """
         # Required parameters - either return_periods or return_values must be set
-        self.return_periods = self.one_in_x_config.get("return_periods", UNSET)
-        self.return_values = self.one_in_x_config.get("return_values", UNSET)
+        self.return_periods = config.get("return_periods", UNSET)
+        self.return_values = config.get("return_values", UNSET)
         if self.return_periods is UNSET:
             if self.return_values is UNSET:
                 raise ValueError(
@@ -97,28 +110,22 @@ class _OneInXMixin:
             self.return_values = _data_to_np_array(self.return_values)
 
         # Optional parameters with defaults
-        self.distribution = self.one_in_x_config.get("distribution", "gev")
-        self.extremes_type = self.one_in_x_config.get("extremes_type", "max")
-        self.event_duration = self.one_in_x_config.get("event_duration", (1, "day"))
-        self.grouped_duration = self.one_in_x_config.get("grouped_duration", UNSET)
-        self.block_size = self.one_in_x_config.get("block_size", 1)
-        self.bootstrap_runs = self.one_in_x_config.get("bootstrap_runs", 100)
-        self.bootstrap_seed = self.one_in_x_config.get("bootstrap_seed", None)
-        self.n_workers = self.one_in_x_config.get("n_workers", "auto")
+        self.distribution = config.get("distribution", "gev")
+        self.extremes_type = config.get("extremes_type", "max")
+        self.event_duration = config.get("event_duration", (1, "day"))
+        self.grouped_duration = config.get("grouped_duration", UNSET)
+        self.block_size = config.get("block_size", 1)
+        self.bootstrap_runs = config.get("bootstrap_runs", 100)
+        self.bootstrap_seed = config.get("bootstrap_seed", None)
+        self.n_workers = config.get("n_workers", "auto")
         self._reset_bootstrap_streams()
-        self.goodness_of_fit_test = self.one_in_x_config.get(
-            "goodness_of_fit_test", True
-        )
-        self.print_goodness_of_fit = self.one_in_x_config.get(
-            "print_goodness_of_fit", True
-        )
-        self.variable_preprocessing = self.one_in_x_config.get(
-            "variable_preprocessing", {}
-        )
-        self.check_ess = self.one_in_x_config.get("check_ess", True)
+        self.goodness_of_fit_test = config.get("goodness_of_fit_test", True)
+        self.print_goodness_of_fit = config.get("print_goodness_of_fit", True)
+        self.variable_preprocessing = config.get("variable_preprocessing", {})
+        self.check_ess = config.get("check_ess", True)
 
         # Confidence interval setting
-        alpha = self.one_in_x_config.get("alpha", UNSET)
+        alpha = config.get("alpha", UNSET)
         if alpha is UNSET:
             self.conf_int_lower_bound = UNSET
             self.conf_int_upper_bound = UNSET
@@ -127,6 +134,27 @@ class _OneInXMixin:
                 alpha * 100.0
             ) / 2  # two-tailed confidence limit as percent
             self.conf_int_upper_bound = 100.0 - self.conf_int_lower_bound
+
+    def describe(self) -> str:
+        """Describe the 1-in-X calculation for dataset metadata.
+
+        Returns
+        -------
+        str
+            One sentence fragment that names the return periods or values,
+            the distribution, the extremes type, and the event duration.
+        """
+        if self.return_periods is not UNSET:
+            targets = ", ".join(map(str, self.return_periods))
+            what = f"1-in-X return values for periods [{targets}]"
+        else:
+            targets = ", ".join(map(str, self.return_values))
+            what = f"1-in-X return periods for values [{targets}]"
+        return (
+            f"{what} were calculated using {self.distribution} distribution with "
+            f"{self.extremes_type} extremes over {self.event_duration[0]} "
+            f"{self.event_duration[1]} events"
+        )
 
     def _reset_bootstrap_streams(self) -> None:
         """Start a new family of per-series bootstrap random streams.
@@ -140,7 +168,7 @@ class _OneInXMixin:
             self._bootstrap_entropy = self.bootstrap_seed
         self._next_series_index = 0
 
-    def _calculate_one_in_x_single(self, data: xr.Dataset | xr.DataArray) -> xr.Dataset:
+    def fit(self, data: xr.Dataset | xr.DataArray) -> xr.Dataset:
         """
         Calculate 1-in-X return values on a single Dataset or DataArray.
 
@@ -177,7 +205,7 @@ class _OneInXMixin:
                 results = []
                 for var_name in var_names:
                     logger.info("Processing variable: %s", var_name)
-                    var_result = self._calculate_one_in_x_single(data[var_name])
+                    var_result = self.fit(data[var_name])
                     # Rename variables to include source variable name
                     if self.return_periods is not UNSET:
                         var_result = var_result.rename(
