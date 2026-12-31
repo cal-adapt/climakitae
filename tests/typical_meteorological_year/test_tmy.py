@@ -767,8 +767,8 @@ class TestTMYClass:
         """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
         lat = 33.56
         lon = -117.81
-        start_year = 2001
-        end_year = 2001
+        start_year = 2000
+        end_year = 2000
         tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
         result = tmy._fetch_raw_variable("t2", table_id="1hr")
 
@@ -806,8 +806,8 @@ class TestTMYClass:
         """Ensure every non-leap hour in the year range is present (365 * 24 per year)."""
         lat = 33.56
         lon = -117.81
-        start_year = 2001
-        end_year = 2001
+        start_year = 2000
+        end_year = 2000
         tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
         result = tmy._fetch_raw_variable("t2", table_id="1hr")
 
