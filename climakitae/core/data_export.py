@@ -1117,7 +1117,7 @@ def _epw_format_data(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _tmy_8760_size_check(df: pd.DataFrame) -> pd.DataFrame:
+def _tmy_8760_size_check(df: pd.DataFrame) -> None:
     """Do quality control checks on the time axis of the TMY dataframe for export.
 
     Checks that:
