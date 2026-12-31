@@ -1141,19 +1141,14 @@ def _tmy_8760_size_check(df: pd.DataFrame) -> None:
 
     """
     # Time is in string format, to change to datetime to check dates
-    if (
-        (pd.to_datetime(df["time"]).dt.month == 2)
-        & (pd.to_datetime(df["time"]).dt.day == 29)
-    ).any():
+    df_dt = pd.to_datetime(df["time"])
+    if (df_dt.dt.month == 2 & df_dt.dt.day == 29).any():
         raise ValueError("TMY/XMY time column must not contain leap days.")
 
     if not df.time.is_unique:
         raise ValueError("TMY/XMY time column contains duplicate time stamps.")
 
-    df_no_duplicates = df.copy(deep=True)
-    df_no_duplicates = df_no_duplicates.drop_duplicates(subset=["time"], keep="first")
-
-    if len(df_no_duplicates) != 8760:
+    if len(df) != 8760:
         raise ValueError(
             "The size of the input dataframe ({}) does not conform to standard 8760 size".format(
                 len(df)
