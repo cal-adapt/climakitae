@@ -1155,7 +1155,7 @@ def _tmy_8760_size_check(df: pd.DataFrame) -> None:
 
     if len(df_no_duplicates) != 8760:
         raise ValueError(
-            "The size of the input dataframe ({}) does not comform to standard 8760 size".format(
+            "The size of the input dataframe ({}) does not conform to standard 8760 size".format(
                 len(df)
             )
         )
