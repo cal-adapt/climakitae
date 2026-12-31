@@ -1283,7 +1283,6 @@ class TestFetchRawVariableLeapDays:
         start_year = 2000
         end_year = 2004
         tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
-        tmy._timezone_name = "Los Angeles"
 
         # Mock all of the ClimateData operators
         mock_cd = MagicMock()
@@ -1308,10 +1307,6 @@ class TestFetchRawVariableLeapDays:
                 "climakitae.explore.typical_meteorological_year._match_simulations",
                 return_value={"WRF_EC-Earth3_r1i1p1f1": "WRF_EC-Earth3_r1i1p1f1"},
             ) as MockSimMatch,
-            patch(
-                "climakitae.explore.typical_meteorological_year.TMY._get_utc_offset_hours",
-                return_value=-8,
-            ) as MockOffset,
         ):
             result = tmy._fetch_raw_variable("t2", table_id="1hr")
 
