@@ -815,8 +815,10 @@ class MetricCalc(DataProcessor):
         Returns
         -------
         xr.Dataset
-            Dataset with return_value and p_values DataArrays. For multi-variable datasets,
-            each variable's results are prefixed (e.g., `var1_return_values`, `var2_return_values`).
+            Return values or return periods and exceedance probabilities, with
+            confidence limits and p-values when requested. For a multi-variable
+            Dataset, each statistic is prefixed with its source variable name
+            (e.g., `tas_return_probabilities`).
         """
         ### The DataArray may have missing gridcells, since the WRF grid is not lat/lon, or the clipping may have may this DataArray an irregular shape.
         ### To resolve this, we will select all the valid gridcells from `data`, pass them through the calculation, and then re-insert them back into the original grid shape with NaNs where appropriate.
@@ -839,28 +841,12 @@ class MetricCalc(DataProcessor):
                 for var_name in var_names:
                     logger.info("Processing variable: %s", var_name)
                     var_result = self._calculate_one_in_x_single(data[var_name])
-                    # Rename variables to include source variable name
-                    if self.return_periods is not UNSET:
-                        var_result = var_result.rename(
-                            {
-                                "return_values": f"{var_name}_return_values",
-                                "conf_int_lower_limit": f"{var_name}_conf_int_lower_limit",
-                                "conf_int_upper_limit": f"{var_name}_conf_int_upper_limit",
-                                "p_values": f"{var_name}_p_values",
-                            }
-                        )
-                    else:
-                        var_result = var_result.rename(
-                            {
-                                "return_periods": f"{var_name}_return_periods",
-                                "conf_int_period_lower_limit": f"{var_name}_conf_int_period_lower_limit",
-                                "conf_int_period_upper_limit": f"{var_name}_conf_int_period_upper_limit",
-                                "conf_int_prob_lower_limit": f"{var_name}_conf_int_prob_lower_limit",
-                                "conf_int_prob_upper_limit": f"{var_name}_conf_int_prob_upper_limit",
-                                "p_values": f"{var_name}_p_values",
-                            }
-                        )
-                    results.append(var_result)
+                    # Only the fitted statistics depend on the source variable.
+                    # Optional bounds and p-values may be absent.
+                    names = {
+                        stat: f"{var_name}_{stat}" for stat in var_result.data_vars
+                    }
+                    results.append(var_result.rename_vars(names))
 
                 # Merge all results into a single dataset
                 merged = xr.merge(results)

@@ -1427,6 +1427,64 @@ class TestMetricCalcExecuteOneInX:
         assert isinstance(result, xr.Dataset)
         assert "return_values" in result.data_vars
 
+    @pytest.mark.parametrize("query", ["return_periods", "return_values"])
+    @pytest.mark.parametrize("bounds", [False, True])
+    @pytest.mark.parametrize("goodness_of_fit", [False, True])
+    def test_execute_one_in_x_multiple_variables(
+        self, one_in_x_da_with_sim, query, bounds, goodness_of_fit
+    ):
+        """Each variable keeps exactly the statistics from its independent fit."""
+        # One grid point and one simulation keep the real bootstrap fits small.
+        warm = one_in_x_da_with_sim.isel(lat=0, lon=0, sim=[0], drop=True)
+        data = xr.Dataset({"warm": warm, "cool": warm - 5})
+        config = {
+            query: [2, 10] if query == "return_periods" else [45, 50],
+            "distribution": "gumbel",
+            "goodness_of_fit_test": goodness_of_fit,
+            "n_workers": 1,
+        }
+        if bounds:
+            config.update(alpha=0.05, bootstrap_runs=5, bootstrap_seed=42)
+
+        processor = MetricCalc({"one_in_x": config})
+        result = processor.execute(data, context={})
+
+        if query == "return_periods":
+            statistics = {"return_values"}
+            if bounds:
+                statistics.update({"conf_int_lower_limit", "conf_int_upper_limit"})
+        else:
+            statistics = {"return_periods", "return_probabilities"}
+            if bounds:
+                statistics.update(
+                    {
+                        "conf_int_period_lower_limit",
+                        "conf_int_period_upper_limit",
+                        "conf_int_prob_lower_limit",
+                        "conf_int_prob_upper_limit",
+                    }
+                )
+            # At the same threshold, the warmer series has more exceedances.
+            assert (
+                result.warm_return_probabilities > result.cool_return_probabilities
+            ).all()
+        if goodness_of_fit:
+            statistics.add("p_values")
+
+        assert set(result.data_vars) == {
+            f"{name}_{stat}" for name in data.data_vars for stat in statistics
+        }
+        # Both forms of single-variable input keep their unprefixed names.
+        for name, single in [("warm", data["warm"]), ("cool", data[["cool"]])]:
+            reference = MetricCalc({"one_in_x": config}).execute(single, context={})
+            assert set(reference.data_vars) == statistics
+            xr.testing.assert_identical(
+                result.coords.to_dataset(), reference.coords.to_dataset()
+            )
+            for stat in statistics:
+                key = f"{name}_{stat}"
+                xr.testing.assert_identical(result[key], reference[stat].rename(key))
+
     def test_execute_one_in_x_with_dict(self, one_in_x_da_with_sim):
         """Test execute method with 1-in-X on dict of DataArrays."""
         processor = MetricCalc(
