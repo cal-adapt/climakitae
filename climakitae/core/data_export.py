@@ -37,8 +37,9 @@ def remove_zarr(filename: str):
     Parameters
     ----------
     filename : str
-        Output Zarr file name (without file extension, i.e. "my_filename" instead
-        of "my_filename.zarr").
+        Path to a Zarr store, with or without its ``.zarr`` suffix. If the
+        suffix is absent, it is appended to the entire path. For example,
+        ``run.v2/heat.1.5C`` targets ``run.v2/heat.1.5C.zarr``.
 
     """
     if type(filename) is not str:
@@ -49,9 +50,7 @@ def remove_zarr(filename: str):
                 " for your file name."
             )
         )
-    filename = filename.split(".")[0]
-
-    dir_path = filename + ".zarr"
+    dir_path = filename if filename.lower().endswith(".zarr") else filename + ".zarr"
 
     try:
         shutil.rmtree(dir_path)
@@ -900,8 +899,10 @@ def export(
     data : xr.DataArray | xr.Dataset
         Data to export, as output by e.g. `DataParameters.retrieve()`.
     filename : str, optional
-        Output file name (without file extension, i.e. "my_filename" instead
-        of "my_filename.nc"). The default is "dataexport".
+        Output path. A trailing ``.csv.gz``, ``.csv``, ``.nc`` or ``.zarr``
+        (case-insensitive) is replaced with the chosen format's extension.
+        Otherwise the extension is appended. CSV uses ``.csv.gz``.
+        The default is "dataexport".
     format : str, optional
         File format ("Zarr", "NetCDF", "CSV"). The default is "NetCDF".
     mode : str, optional
@@ -929,14 +930,18 @@ def export(
                 " for your file name."
             )
         )
-    filename = filename.split(".")[0]
-
     req_format = format.lower()
 
     if req_format not in ["zarr", "netcdf", "csv"]:
         raise Exception('Please select "Zarr", "NetCDF" or "CSV" as the file format.')
 
     extension_dict = {"zarr": ".zarr", "netcdf": ".nc", "csv": ".csv.gz"}
+
+    # Keep dots in parent directories and values such as heat.1.5C.
+    for suffix in (*extension_dict.values(), ".csv"):
+        if filename.lower().endswith(suffix):
+            filename = filename[: -len(suffix)]
+            break
 
     save_name = filename + extension_dict[req_format]
 

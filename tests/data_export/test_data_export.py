@@ -140,6 +140,49 @@ class TestExportFunctions:
 
         mock_open.assert_called()
 
+    @pytest.mark.parametrize(
+        ("filename", "file_format", "mode", "expected"),
+        [
+            ("run.v2/heat.1.5C", "NetCDF", "local", "run.v2/heat.1.5C.nc"),
+            ("./heat.nc", "CSV", "local", "./heat.csv.gz"),
+            ("./run.v2/heat.CsV.Gz", "NetCDF", "local", "./run.v2/heat.nc"),
+            ("heat.1.5C.CSV", "Zarr", "s3", "heat.1.5C.zarr"),
+            ("heat.ZARR", "Zarr", "local", "heat.zarr"),
+            ("heat.nc.backup", "CSV", "local", "heat.nc.backup.csv.gz"),
+        ],
+    )
+    def test_export_paths(self, test_array, filename, file_format, mode, expected):
+        """Only the final export extension changes on the way to the writer."""
+        with patch.object(export, f"_export_to_{file_format.lower()}") as writer:
+            export.export(test_array, filename, file_format, mode)
+
+        if file_format == "Zarr":
+            writer.assert_called_once_with(test_array, expected, mode)
+        else:
+            writer.assert_called_once_with(test_array, expected)
+
+    @pytest.mark.parametrize(
+        ("filename", "target"),
+        [
+            ("run.v2/heat.1.5C", "run.v2/heat.1.5C.zarr"),
+            ("run.v2/heat.1.5C.zarr", "run.v2/heat.1.5C.zarr"),
+            ("run.nc", "run.nc.zarr"),
+            ("run.v2/heat.ZARR", "run.v2/heat.ZARR"),
+        ],
+    )
+    def test_remove_zarr_paths(self, tmp_path, monkeypatch, filename, target):
+        """An unrelated store sharing the first part of a name must survive."""
+        monkeypatch.chdir(tmp_path)
+        unrelated = tmp_path / "run.zarr"
+        unrelated.mkdir()
+        requested = tmp_path / target
+        requested.mkdir(parents=True)
+
+        export.remove_zarr(filename)
+
+        assert unrelated.is_dir()
+        assert not requested.exists()
+
     @patch("shutil.rmtree")
     def test_remove_zarr(self, mock_remove):
         fake_file = xr.Dataset()
