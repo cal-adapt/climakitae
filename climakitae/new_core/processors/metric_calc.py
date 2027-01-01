@@ -2113,7 +2113,9 @@ class MetricCalc(DataProcessor):
         Returns
         -------
         xr.Dataset
-            Final result dataset with return_value and p_values
+            Return levels have the source units, periods are in years, and
+            probabilities and p-values are dimensionless. Confidence bounds
+            have the same units as their estimates.
         """
         if self.return_periods is not UNSET:
             result = xr.Dataset(
@@ -2204,5 +2206,25 @@ class MetricCalc(DataProcessor):
                     result[dataarray].attrs[
                         "confidence_interval_upper_bound"
                     ] = f"{self.conf_int_upper_bound}th percentile"
+
+        # Fitting can carry the source attributes onto unrelated statistics.
+        source_units = data_array.attrs.get("units")
+        units = {
+            "return_values": source_units,
+            "conf_int_lower_limit": source_units,
+            "conf_int_upper_limit": source_units,
+            "return_periods": "year",
+            "conf_int_period_lower_limit": "year",
+            "conf_int_period_upper_limit": "year",
+            "return_probabilities": "1",
+            "conf_int_prob_lower_limit": "1",
+            "conf_int_prob_upper_limit": "1",
+            "p_values": "1",
+        }
+        for name, variable in result.data_vars.items():
+            if units[name] is None:
+                variable.attrs.pop("units", None)
+            else:
+                variable.attrs["units"] = units[name]
 
         return result

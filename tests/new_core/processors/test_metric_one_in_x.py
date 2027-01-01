@@ -862,6 +862,68 @@ class TestMetricCalcHelperMethods:
 
         assert processor._catalog is mock_catalog
 
+    @pytest.mark.parametrize("query", ["return_periods", "return_values"])
+    @pytest.mark.parametrize("units", ["degC", None])
+    @pytest.mark.parametrize("intervals", [True, False])
+    @pytest.mark.parametrize("goodness", [True, False])
+    def test_one_in_x_statistic_units(self, query, units, intervals, goodness):
+        """Each statistic and its bounds have units independent of the coordinate."""
+        config = {query: [10], "goodness_of_fit_test": goodness}
+        if intervals:
+            config["alpha"] = 0.05
+        processor = MetricCalc({"one_in_x": config})
+        source = xr.DataArray([1.0], dims="time", attrs={"source": "station"})
+        if units is not None:
+            source.attrs["units"] = units
+        original = source.copy(deep=True)
+        estimate = xr.DataArray([5.0], coords={"one_in_x": [10]}, attrs={"note": "fit"})
+        result = processor._create_one_in_x_result_dataset(
+            estimate,
+            estimate - 1,
+            estimate + 1,
+            xr.DataArray(0.4) if goodness else None,
+            source,
+        )
+
+        if query == "return_periods":
+            expected = {"return_values": units}
+            if intervals:
+                expected.update(conf_int_lower_limit=units, conf_int_upper_limit=units)
+            assert result.one_in_x.attrs["units"] == "year"
+        else:
+            expected = {"return_periods": "year", "return_probabilities": "1"}
+            if intervals:
+                expected.update(
+                    conf_int_period_lower_limit="year",
+                    conf_int_period_upper_limit="year",
+                    conf_int_prob_lower_limit="1",
+                    conf_int_prob_upper_limit="1",
+                )
+            assert "units" not in result.one_in_x.attrs
+        if goodness:
+            expected["p_values"] = "1"
+
+        assert set(result.data_vars) == set(expected)
+        for name, unit in expected.items():
+            if unit is None:
+                assert "units" not in result[name].attrs
+            else:
+                assert result[name].attrs["units"] == unit
+            if name.endswith("_lower_limit"):
+                assert (
+                    result[name].attrs["confidence_interval_lower_bound"]
+                    == "2.5th percentile"
+                )
+            if name.endswith("_upper_limit"):
+                assert (
+                    result[name].attrs["confidence_interval_upper_bound"]
+                    == "97.5th percentile"
+                )
+        statistic = "return_values" if query == "return_periods" else "return_periods"
+        assert result[statistic].attrs["note"] == "fit"
+        xr.testing.assert_identical(source, original)
+        assert estimate.attrs == {"note": "fit"}
+
     def test_create_result_dataset_with_pvalues(self):
         """Test _create_one_in_x_result_dataset with p-values."""
         processor = MetricCalc(

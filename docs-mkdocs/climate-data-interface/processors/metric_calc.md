@@ -191,7 +191,18 @@ flowchart TD
 | `bootstrap_seed` | int or `None` | `None` | Set for reproducible intervals; results do not depend on `n_workers`. `np.random.seed` has no effect. |
 | `n_workers` | int or `"auto"` | `"auto"` | Worker processes for fitting. `"auto"` goes parallel on all available CPUs once a job needs ≥ 2,000 distribution fits (series × (1 + `bootstrap_runs`)); `1` fits serially. |
 
-Internally the workflow extracts block extrema, fits the chosen distribution, and produces `return_values` plus `p_values` (KS p-value) DataArrays. Each series is fitted once, with its bootstrap refits in the same pass, and large jobs are spread across a joblib/loky process pool. Heavy lifting is in the vectorized helpers listed under [Code References](#code-references).
+The query determines the units of each result. Confidence bounds use the same units as the statistic they describe.
+
+| Query supplies | Result | Units |
+| --- | --- | --- |
+| `return_periods` | `return_values` | Source variable units, omitted if unavailable |
+| `return_values` | `return_periods` | `year` |
+| `return_values` | `return_probabilities` | `1` (dimensionless) |
+| Either, with the goodness-of-fit test enabled | `p_values` | `1` (dimensionless) |
+
+For example, a temperature threshold in degrees Celsius gives an estimated return period in years and an annual exceedance probability. Asking for the 10-year return level instead gives a temperature in degrees Celsius.
+
+Internally the workflow extracts block extrema and fits the chosen distribution. Each series is fitted once, with its bootstrap refits in the same pass, and large jobs are spread across a joblib/loky process pool. Heavy lifting is in the vectorized helpers listed under [Code References](#code-references).
 
 ## Top-level parameters (basic mode)
 
