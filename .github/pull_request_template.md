@@ -1,7 +1,7 @@
 **Please manually remove unnecessary checkboxes if they're not applicable to your PR**
 
 ## AI Policy (required)
-- [ ] I am the human pilot for this PR. I directed the work, I understand every line of the change, and I will answer review comments myself. This PR was not opened by an autonomous agent. See [AI_POLICY.md](https://github.com/cal-adapt/climakitae/blob/main/AI_POLICY.md).
+- [ ] I am the human pilot for this PR. I directed the work, I understand every line of the change, and I will answer review comments myself. No autonomous agent opened this PR, or I am a maintainer who started the agent that opened it and I own this PR. See [AI_POLICY.md](https://github.com/cal-adapt/climakitae/blob/main/AI_POLICY.md).
 - AI disclosure: [None, or: which tool you used, which parts it wrote, and how you checked them]
 
 ## Summary of changes and related issue
