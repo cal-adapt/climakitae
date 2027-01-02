@@ -348,78 +348,8 @@ class TestHiddenFunctions:
 
 class TestTMYHiddenFunctions:
 
-    def test__find_missing_val_month(self):
-        datelist = pd.date_range(
-            datetime.datetime(2010, 1, 1, 0),
-            datetime.datetime(2010, 12, 31, 23),
-            freq="h",
-        )
-        df = pd.DataFrame(datelist, columns=["time"])
-        no_missing = export._find_missing_val_month(df)
-        jan_missing = export._find_missing_val_month(df.drop(index=3))
-
-        assert no_missing == None
-        assert jan_missing == 1
-
-    def test__leap_day_fix_TaiESM1(self):
-        # Pick year with leap day
-        datelist = pd.date_range(
-            datetime.datetime(2024, 1, 1, 0),
-            datetime.datetime(2024, 12, 31, 23),
-            freq="h",
-        )
-        df = pd.DataFrame(datelist, columns=["time"])
-        df["sim"] = "WRF_TaiESM1_r1i1p1f1"
-        df_fixed = export._leap_day_fix(df)
-
-        # Feb 29 renamed to Feb 28
-        test1 = df_fixed[
-            df_fixed.time == pd.Timestamp(datetime.datetime(2024, 2, 28, 0))
-        ]
-        assert len(test1) == 2
-
-        # No Feb 29
-        test2 = df_fixed[
-            df_fixed.time == pd.Timestamp(datetime.datetime(2024, 2, 29, 0))
-        ]
-        assert len(test2) == 0
-
-    def test__leap_day_fix_other(self):
-        # Pick year with leap day
-        datelist = pd.date_range(
-            datetime.datetime(2024, 1, 1, 0),
-            datetime.datetime(2024, 12, 31, 23),
-            freq="h",
-        )
-        df = pd.DataFrame(datelist, columns=["time"])
-        df["sim"] = "WRF_MIROC6_r1i1p1f1"
-        df_fixed = export._leap_day_fix(df)
-
-        # Feb 29 renamed to Feb 28
-        test1 = df_fixed[
-            df_fixed.time == pd.Timestamp(datetime.datetime(2024, 2, 28, 0))
-        ]
-        assert len(test1) == 1
-
-        # No Feb 29
-        test2 = df_fixed[
-            df_fixed.time == pd.Timestamp(datetime.datetime(2024, 2, 29, 0))
-        ]
-        assert len(test2) == 0
-
-    def test__missing_hour_fix(self):
-        datelist = pd.date_range(
-            datetime.datetime(2024, 1, 1, 0),
-            datetime.datetime(2024, 12, 31, 23),
-            freq="h",
-        )
-        df = pd.DataFrame(datelist, columns=["time"])
-        result = export._missing_hour_fix(df.drop(index=3))
-
-        # Assert dropped index exists
-        assert isinstance(result["time"][3], pd.Timestamp)
-
-    def test__tmy_8760_size_check_8761(self):
+    def test__tmy_8760_size_check_duplicate_time(self):
+        """Check that TMY with any duplicated time stamps will raise exception."""
         datelist = pd.date_range(
             datetime.datetime(2023, 1, 1, 0),
             datetime.datetime(2023, 12, 31, 23),
@@ -431,107 +361,56 @@ class TestTMYHiddenFunctions:
             + [datelist[7499]]
             + datelist[7500:8761].to_list()
         )
-        df = pd.DataFrame(datelist, columns=["time"])
+        df = pd.DataFrame(newtimes, columns=["time"])
+        df["time"] = df["time"].dt.strftime("%Y-%m-%d %H:%M")
         df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
-        result = export._tmy_8760_size_check(df)
 
-        assert len(result) == 8760
+        # Make sure test data length is not 8760
+        assert len(df) == 8761
 
-    def test__tmy_8760_size_check_8760(self):
+        # Duplicate time stamp should raise exception
+        with pytest.raises(
+            ValueError, match="TMY/XMY time column contains duplicate time stamps."
+        ):
+            export._tmy_8760_size_check(df)
+
+    def test__tmy_8760_size_check_feb_29(self):
+        """Check that TMY with a leap day will raise exception."""
+        datelist = pd.date_range(
+            datetime.datetime(2000, 1, 1, 0),
+            datetime.datetime(2000, 12, 31, 23),
+            freq="h",
+        )  # Year with leap day
+        df = pd.DataFrame(datelist, columns=["time"])
+        df["time"] = df["time"].dt.strftime("%Y-%m-%d %H:%M")
+        df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
+
+        # Time axis with Feb 29 should raise exception
+        with pytest.raises(
+            ValueError, match="TMY/XMY time column must not contain leap days."
+        ):
+            export._tmy_8760_size_check(df)
+
+    def test__tmy_8760_size_check_invalid_length(self):
+        """Test that TMY with incorrect length raises exception."""
         datelist = pd.date_range(
             datetime.datetime(2023, 1, 1, 0),
-            datetime.datetime(2023, 12, 31, 23),
-            freq="h",
-        )
-        df = pd.DataFrame(datelist, columns=["time"])
-        df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
-        result = export._tmy_8760_size_check(df)
-
-        assert result.equals(df)
-
-    def test__tmy_8760_size_check_8759(self):
-        datelist = pd.date_range(
-            datetime.datetime(2023, 1, 1, 0),
-            datetime.datetime(2023, 12, 31, 23),
-            freq="h",
-        )
-        df = pd.DataFrame(datelist, columns=["time"])
-        df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
-        result = export._tmy_8760_size_check(df.drop(index=100))
-
-        # Assert dropped index exists
-        assert len(result) == 8760
-        assert isinstance(result["time"][100], pd.Timestamp)
-
-    def test__tmy_8760_size_check_8758(self):
-        datelist = pd.date_range(
-            datetime.datetime(2023, 1, 1, 0),
-            datetime.datetime(2023, 12, 31, 23),
-            freq="h",
-        )
-        datelist = datelist.drop(pd.Timestamp("2023-03-02 00:00:00"))
-        datelist = datelist.drop(pd.Timestamp("2023-04-02 00:00:00"))
-        df = pd.DataFrame(datelist, columns=["time"])
-        df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
-        result = export._tmy_8760_size_check(df)
-
-        # Assert dropped index exists
-        assert len(result) == 8760
-        assert pd.Timestamp("2023-03-02 00:00:00") in list(result["time"])
-        assert pd.Timestamp("2023-04-02 00:00:00") in list(result["time"])
-
-    def test__tmy_8760_size_check_8784(self):
-        datelist = pd.date_range(
             datetime.datetime(2024, 1, 1, 0),
-            datetime.datetime(2024, 12, 31, 23),
             freq="h",
-        )
+        )  # Add extra, non-duplicate hour
         df = pd.DataFrame(datelist, columns=["time"])
+        df["time"] = df["time"].dt.strftime("%Y-%m-%d %H:%M")
         df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
 
-        result = export._tmy_8760_size_check(df)
-        assert len(result) == 8760
+        # Make sure test data length is not 8760
+        assert len(df) == 8761
 
-        result = export._tmy_8760_size_check(df.drop(index=3))
-        assert len(result) == 8760
-
-    def test__tmy_8760_size_check_8783(self):
-        datelist = pd.date_range(
-            datetime.datetime(2024, 1, 1, 0),
-            datetime.datetime(2024, 12, 31, 23),
-            freq="h",
-        )
-        datelist = datelist.drop(pd.Timestamp("2024-04-02 00:00:00"))
-        df = pd.DataFrame(datelist, columns=["time"])
-        df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
-
-        result = export._tmy_8760_size_check(df)
-        assert len(result) == 8760
-
-    def test__tmy_8760_size_check_8782(self):
-        datelist = pd.date_range(
-            datetime.datetime(2024, 1, 1, 0),
-            datetime.datetime(2024, 12, 31, 23),
-            freq="h",
-        )
-        datelist = datelist.drop(pd.Timestamp("2024-03-02 00:00:00"))
-        datelist = datelist.drop(pd.Timestamp("2024-04-02 00:00:00"))
-        df = pd.DataFrame(datelist, columns=["time"])
-        df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
-
-        result = export._tmy_8760_size_check(df)
-        assert len(result) == 8760
-
-    def test__tmy_8760_size_check_wrong_size(self):
-        datelist = pd.date_range(
-            datetime.datetime(2024, 1, 1, 0),
-            datetime.datetime(2024, 6, 30, 23),
-            freq="h",
-        )
-        df = pd.DataFrame(datelist, columns=["time"])
-        df["sim"] = "wrf_ucla_miroc6_ssp370_r1i1p1f1"
-        result = export._tmy_8760_size_check(df)
-        assert result is None
+        # Invalid length should raise exception
+        with pytest.raises(
+            ValueError,
+            match="The size of the input dataframe \(8761\) does not conform to standard 8760 size",
+        ):
+            export._tmy_8760_size_check(df)
 
     def test__epw_format_data(self):
         datelist = pd.date_range(

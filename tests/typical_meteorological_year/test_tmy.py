@@ -5,7 +5,7 @@ Includes tests for the more general functions along with the TMY class.
 """
 
 import warnings
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 import numpy as np
 import pandas as pd
@@ -29,6 +29,9 @@ from climakitae.explore.typical_meteorological_year import (
     is_HadISD,
     match_str_to_wl,
     remove_pinatubo_years,
+)
+from tests.typical_meteorological_year.tmy_helper_functions import (
+    _expected_non_leap_hours,
 )
 
 
@@ -650,7 +653,7 @@ class TestTMYClass:
             match="Variables `start_year` and `end_year` cannot be paired with `warming_level`. Set either `start_year` and `end_year` OR `warming_level.",
         ):
             tmy = TMY(
-                start_year=2000,
+                start_year=2001,
                 end_year=2020,
                 warming_level=warming_level,
                 latitude=lat,
@@ -758,6 +761,88 @@ class TestTMYClass:
             # Hourly 8760 dataset
             assert hasattr(tmy, "_hourly_data")
             assert isinstance(tmy._hourly_data, xr.Dataset)
+
+    @pytest.mark.integration
+    def test_fetch_raw_variable_excludes_leap_days(self):
+        """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
+        lat = 33.56
+        lon = -117.81
+        start_year = 2000
+        end_year = 2000
+        tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
+        result = tmy._fetch_raw_variable("t2", table_id="1hr")
+
+        assert "time" in result.coords, "Returned object must have a 'time' coordinate."
+
+        months = result.time.dt.month.values
+        days = result.time.dt.day.values
+        leap_day_mask = (months == 2) & (days == 29)
+
+        assert not np.any(
+            leap_day_mask
+        ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
+
+    @pytest.mark.integration
+    def test_fetch_raw_variable_with_gwl_excludes_leap_days(self):
+        """Ensure _fetch_raw_variable drops all Feb 29 entries across leap years."""
+        lat = 33.56
+        lon = -117.81
+        warming_level = 2.0
+        tmy = TMY(warming_level=warming_level, latitude=lat, longitude=lon)
+        result = tmy._fetch_raw_variable("t2", table_id="1hr")
+
+        assert "time" in result.coords, "Returned object must have a 'time' coordinate."
+
+        months = result.time.dt.month.values
+        days = result.time.dt.day.values
+        leap_day_mask = (months == 2) & (days == 29)
+
+        assert not np.any(
+            leap_day_mask
+        ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
+
+    @pytest.mark.integration
+    def test_fetch_raw_variable_contains_all_non_leap_hourly_timestamps(self):
+        """Ensure every non-leap hour in the year range is present (365 * 24 per year)."""
+        lat = 33.56
+        lon = -117.81
+        start_year = 2000
+        end_year = 2000
+        tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
+        result = tmy._fetch_raw_variable("t2", table_id="1hr")
+
+        years = np.unique(result.time.dt.year.values)
+        start_year, end_year = int(years.min()), int(years.max())
+
+        actual_tuples = set(
+            zip(
+                result.time.dt.year.values.tolist(),
+                result.time.dt.month.values.tolist(),
+                result.time.dt.day.values.tolist(),
+                result.time.dt.hour.values.tolist(),
+            )
+        )
+
+        expected_index = _expected_non_leap_hours(start_year, end_year)
+        expected_tuples = set(
+            zip(
+                expected_index.year.tolist(),
+                expected_index.month.tolist(),
+                expected_index.day.tolist(),
+                expected_index.hour.tolist(),
+            )
+        )
+
+        missing = expected_tuples - actual_tuples
+        extra = actual_tuples - expected_tuples
+
+        assert (
+            not missing
+        ), f"Missing {len(missing)} non-leap hourly timestamps (e.g., {sorted(missing)[:5]})."
+        assert (
+            not extra
+        ), f"Found {len(extra)} unexpected timestamps (e.g., {sorted(extra)[:5]})."
+        assert len(result.time) == len(years) * 365 * 24
 
     def test_load_all_variables_warming_level_captures_centered_year(self):
         """Check that _sim_centered_years is populated in warming level mode."""
@@ -1066,7 +1151,7 @@ class TestTMYClass:
         tmy.tmy_data_to_export = {
             sim: pd.DataFrame(
                 {
-                    "time": pd.date_range("2000-01-01", periods=8760, freq="1h"),
+                    "time": pd.date_range("2001-01-01", periods=8760, freq="1h"),
                     "warming_level": [warming_level] * 8760,
                     "simulation": [sim] * 8760,
                     "Air Temperature at 2m": np.ones(8760),
@@ -1147,3 +1232,90 @@ class TestMatchSimulations:
             _match_simulations(
                 catalog_sims, ["WRF_EC-Earth3_r1i1p1f1"], skip_missing=True
             )
+
+
+def mock_leap_year_ds() -> xr.Dataset:
+    """Fake test data set with leap days removed for testing _fetch_raw_variable."""
+    test_data = np.arange(0, 365 * 5 * 24 + 2 * 24, 1)
+    test_data = np.expand_dims(test_data, [1, 2])
+    coords = {
+        "x": 7.819e05,
+        "y": -4.116e06,
+        "lakemask": 0,
+        "landmask": 0,
+        "Lambert_Conformal": 0,
+        "time": pd.date_range(start="2000-01-01-00", end="2004-12-31-23", freq="1h"),
+        "scenario": ["Historical + SSP 3-7.0"],
+        "simulation": ["WRF_EC-Earth3_r1i1p1f1"],
+    }
+    da = xr.DataArray(
+        name="t2",
+        dims=["time", "scenario", "simulation"],
+        data=test_data,
+        coords=coords,
+    )
+    da.attrs = {
+        "variable_id": "t2",
+        "extended_description": "Temperature of the air 2m above Earth's surface.",
+        "units": "degC",
+        "data_type": "Gridded",
+        "resolution": "9 km",
+        "frequency": "hourly",
+        "location_subset": ["coordinate selection"],
+        "approach": "Time",
+        "downscaling_method": "Dynamical",
+        "institution": "UCLA",
+        "grid_mapping": "Lambert_Conformal",
+        "timezone": "America/Los_Angeles",
+    }
+    # Drop leap days
+    da = da.sel(time=~((da.time.dt.month == 2) & (da.time.dt.day == 29)))
+    return da.to_dataset()
+
+
+class TestFetchRawVariableLeapDays:
+    """Test the leap day handling in _fetch_raw_variable without relying on calls to S3."""
+
+    def test_fetch_raw_variable_excludes_leap_days_no_s3(self):
+        """Verify leap days are excluded when fetching raw variables."""
+        lat = 33.56
+        lon = -117.81
+        start_year = 2000
+        end_year = 2004
+        tmy = TMY(start_year=start_year, end_year=end_year, latitude=lat, longitude=lon)
+
+        # Mock all of the ClimateData operators
+        mock_cd = MagicMock()
+        for attr in (
+            "catalog",
+            "activity_id",
+            "institution_id",
+            "table_id",
+            "grid_label",
+            "variable_id",
+            "processes",
+            "experiment_id",
+        ):
+            getattr(mock_cd, attr).return_value = mock_cd
+        mock_cd.get.return_value = mock_leap_year_ds()
+        with (
+            patch(
+                "climakitae.explore.typical_meteorological_year.ClimateData",
+                return_value=mock_cd,
+            ) as MockClimateData,
+            patch(
+                "climakitae.explore.typical_meteorological_year._match_simulations",
+                return_value={"WRF_EC-Earth3_r1i1p1f1": "WRF_EC-Earth3_r1i1p1f1"},
+            ) as MockSimMatch,
+        ):
+            result = tmy._fetch_raw_variable("t2", table_id="1hr")
+
+            months = result.time.dt.month.values
+            days = result.time.dt.day.values
+            leap_day_mask = (months == 2) & (days == 29)
+            assert not np.any(
+                leap_day_mask
+            ), f"Found {int(leap_day_mask.sum())} unexpected Feb 29 timestamps."
+
+            feb_28_day = result.sel(time=slice("2000-02-28 00", "2000-02-28 23"))
+            assert len(feb_28_day.time) == 24

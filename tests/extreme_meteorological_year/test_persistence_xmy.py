@@ -16,10 +16,12 @@ from scipy.optimize import OptimizeWarning
 
 from climakitae.core.constants import UNSET
 from climakitae.explore.extreme_meteorological_year import (
-    reformatted_time_coordinate,
-    get_local_time_coordinate,
-    persistence_XMY,
     persistence_get_top_hours,
+    persistence_XMY,
+    reformatted_time_coordinate,
+)
+from tests.typical_meteorological_year.tmy_helper_functions import (
+    _expected_non_leap_hours,
 )
 
 
@@ -34,96 +36,6 @@ def _make_picked(years, hours_of_year):
         },
         dims=["time"],
     )
-
-
-def _expected_non_leap_hours(start_year: int, end_year: int) -> pd.DatetimeIndex:
-    """Return an hourly reference year with no hours during leap day."""
-    idx = pd.date_range(
-        start=f"{start_year}-01-01 00:00:00",
-        end=f"{end_year}-12-31 23:00:00",
-        freq="h",
-    )
-    return idx[~((idx.month == 2) & (idx.day == 29))]
-
-
-def _make_np_time_da(start: str, end: str, step: np.timedelta64) -> xr.DataArray:
-    """Generate an hourly time series with no leap day timestamps in numpy datetime64 format."""
-    start_dt = np.datetime64(start, "ns")
-    end_dt = np.datetime64(end, "ns")
-    values = np.arange(start_dt, end_dt, step, dtype="datetime64[ns]")
-    test_array = xr.DataArray(values, dims=["time"], coords={"time": values})
-    test_array = test_array.sel(
-        time=~((test_array.time.dt.month == 2) & (test_array.time.dt.day == 29))
-    )
-    return test_array
-
-
-class TestGetLocalTimeCoordinate:
-
-    @pytest.mark.parametrize("offset_hours", [-12, -8, -5, 0, 1, 5, 12])
-    @pytest.mark.parametrize("year", [1996, 2000, 2004, 2020, 2024])
-    def test_no_feb_29_in_returned_series_numpy_datetimes(self, offset_hours, year):
-        """Feb 29 must never appear in the shifted time axis."""
-        time_da = _make_np_time_da(
-            f"{year}-02-26T00:00:00",
-            f"{year}-03-03T00:00:00",
-            np.timedelta64(6, "h"),
-        )
-
-        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
-
-        feb_29_mask = (result.time.dt.month == 2) & (result.time.dt.day == 29)
-        assert (
-            not feb_29_mask.any()
-        ), f"Found Feb 29 for year={year}, offset={offset_hours}"
-
-    @pytest.mark.parametrize("offset_hours", [-8, -5, 0, 3, 9])
-    def test_dates_always_increasing_with_numpy_datetimes(self, offset_hours):
-        """Returned timestamps must stay strictly increasing."""
-        time_da = _make_np_time_da(
-            "2019-12-30T00:00:00",
-            "2021-01-05T00:00:00",
-            np.timedelta64(6, "h"),
-        )
-        assert np.issubdtype(time_da.values.dtype, np.datetime64)
-
-        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
-        dt = pd.to_datetime(result)
-
-        assert dt.is_monotonic_increasing
-        diffs = dt.diff().dropna()
-        assert (diffs > pd.Timedelta(0)).all()
-
-    @pytest.mark.parametrize("offset_hours", [-8, -5, 1, 2])
-    def test_no_daylight_savings_offset_with_numpy_datetimes(self, offset_hours):
-        """There should be no time changes due to DST transitions."""
-        time_da = _make_np_time_da(
-            "2023-03-01T00:00:00",
-            "2023-11-30T00:00:00",
-            np.timedelta64(1, "h"),
-        )
-        assert np.issubdtype(time_da.values.dtype, np.datetime64)
-
-        raw_series = pd.Series(pd.DatetimeIndex(time_da.values))
-        input_diffs = raw_series.diff().dropna()
-
-        result = get_local_time_coordinate(time_da, offset_hours=offset_hours)
-        dt = pd.Series(pd.DatetimeIndex(result.time.values))
-        result_diffs = dt.diff().dropna()
-
-        pd.testing.assert_series_equal(result_diffs, input_diffs, check_dtype=False)
-        assert (dt - raw_series == pd.Timedelta(hours=offset_hours)).all()
-
-    def test_explicit_feb_29_numpy_datetime_input_has_no_feb_29_output(self):
-        """Explicit Feb 29 inputs should raise an error."""
-        values = np.array(
-            ["2020-02-28T18:00:00", "2020-02-29T00:00:00", "2020-03-01T00:00:00"],
-            dtype="datetime64[ns]",
-        )
-        time_da = xr.DataArray(values, dims=["time"], coords={"time": values})
-
-        with pytest.raises(ValueError, match="Time axis should not contain leap days."):
-            get_local_time_coordinate(time_da, offset_hours=-5)
 
 
 class TestFunctionsForXMY:

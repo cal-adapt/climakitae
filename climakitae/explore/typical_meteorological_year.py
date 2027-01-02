@@ -9,18 +9,18 @@ along with a TMY class that organizes the workflow code.
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from dask.diagnostics import ProgressBar
 import numpy as np
 import pandas as pd
 import pytz
 import xarray as xr
+from dask.diagnostics import ProgressBar
 from scipy import optimize
 from timezonefinder import TimezoneFinder
 from tqdm.auto import tqdm  # Progress bar
 
 from climakitae.core.constants import UNSET
-from climakitae.core.paths import HADISD_STATIONS_URL
 from climakitae.core.data_export import write_tmy_file
+from climakitae.core.paths import HADISD_STATIONS_URL
 from climakitae.new_core.user_interface import ClimateData
 from climakitae.tools.derived_variables import (
     compute_dewpointtemp,
@@ -28,6 +28,7 @@ from climakitae.tools.derived_variables import (
     compute_wind_dir,
     compute_wind_mag,
 )
+from climakitae.util.utils import get_local_time_coordinate
 
 _hadisd_stations_cache = None
 
@@ -823,6 +824,7 @@ class TMY:
 
         processes = {
             "clip": (self.stn_lat, self.stn_lon),
+            "drop_leap_days": "yes",
         }
 
         if self.warming_level is not UNSET:
@@ -892,9 +894,11 @@ class TMY:
             data = data.sel(simulation=matched_cd_sims)
             data["simulation"] = [sim_mapping[s] for s in matched_cd_sims]
 
-        # Work in local time (cached offset avoids repeated CSV reads)
+        # Now shifting the data from UTC to local time. Using a cached offset
+        # instead of the convert_to_local_time processor for speed.
         offset_hours = self._get_utc_offset_hours()
-        data["time"] = data.time + pd.Timedelta(hours=offset_hours)
+        local_time = get_local_time_coordinate(data["time"], offset_hours)
+        data = data.assign_coords(time=local_time)
         data.attrs["timezone"] = self._timezone_name
 
         # Get desired time slice in local time

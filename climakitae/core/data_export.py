@@ -1117,144 +1117,13 @@ def _epw_format_data(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def _leap_day_fix(df: pd.DataFrame) -> pd.DataFrame:
-    """Addresses leap day inclusion in TMY dataframe bug by removing the extra nan rows and resetting time index to Feb 28
+def _tmy_8760_size_check(df: pd.DataFrame) -> None:
+    """Do quality control checks on the time axis of the TMY dataframe for export.
 
-    Parameters
-    ----------
-    df : pd.DataFrame
-
-    Returns
-    -------
-    df_leap : pd.DataFrame
-
-    """
-    df_leap = df.copy(deep=True)
-    df_leap["time"] = pd.to_datetime(df["time"])  # set time to datetime
-    df_leap = df_leap.dropna()  # drops extra rows
-
-    # 3 models have leap days, 1 model does not -- handling for both
-    # handling for TaiESM1 (no leap day natively)
-    match df_leap.sim.unique()[0]:
-        case "WRF_TaiESM1_r1i1p1f1":
-            df_leap["time"] = np.where(
-                (df_leap.time.dt.month == 2) & (df_leap.time.dt.day == 29),
-                df_leap.time - pd.DateOffset(days=1),
-                df_leap.time,
-            )  # reset remaining feb 29 hours to feb 28
-
-        # handling for 3 models with native leap days
-        case _:
-            df_leap["time"] = pd.to_datetime(df["time"])  # set time to datetime
-            df_leap = df_leap.loc[
-                ~((df_leap.time.dt.month == 2) & (df_leap.time.dt.day == 29))
-            ]
-
-    return df_leap
-
-
-def _find_missing_val_month(df: pd.DataFrame) -> int:
-    """Finds month that does not match expected hours
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-
-    Returns
-    -------
-    int
-
-    """
-    hrs_per_month = {
-        1: 744,
-        2: 672,
-        3: 744,
-        4: 720,
-        5: 744,
-        6: 720,
-        7: 744,
-        8: 744,
-        9: 720,
-        10: 744,
-        11: 720,
-        12: 744,
-    }
-    for m in range(1, 13, 1):
-        df_month = df.loc[df.time.dt.month == m]
-        if len(df_month) != hrs_per_month[m]:
-            return m
-
-
-def _missing_hour_fix(df: pd.DataFrame) -> pd.DataFrame:
-    """Addresses missing hour in TMY dataframe bug by adding the missing hour at the appropriate spot and duplicating the previous hour's values
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-
-    Returns
-    -------
-    df_fixed : pd.DataFrame
-
-    Notes
-    -----
-    Only fixes missing hour if missing hour is not the first or last hour of the month.
-
-    """
-    df_missing = df.copy(deep=True)
-    df_missing["time"] = pd.to_datetime(df["time"])  # set time to datetime
-
-    # first identify where missing hour is
-    miss_month = _find_missing_val_month(
-        df_missing
-    )  # typically march or april when DST "goes forward an hour"
-
-    # brute force way - as it is not a continuous time index (months are spliced together)
-    df_prior = df_missing.loc[
-        df_missing.time.dt.month < miss_month
-    ]  # data prior to miss_month
-    df_post = df_missing.loc[
-        df_missing.time.dt.month > miss_month
-    ]  # data after miss_month
-
-    # fix missing hour
-    df_bad = df_missing.loc[
-        df_missing.time.dt.month == miss_month
-    ]  # pulls out just the month with the missing hour
-    df_bad.index = pd.to_datetime(df_bad.time)
-
-    # set up correct df of month with all hours
-    df_full = pd.DataFrame(
-        pd.date_range(start=df_bad.index.min(), end=df_bad.index.max(), freq="h")
-    )
-    missing_cols = [col for col in df_bad.columns]
-    df_full[missing_cols] = np.nan
-    df_full["time"] = df_full[0]
-    df_full.index = pd.to_datetime(df_full.time)
-
-    df_month_fixed = pd.concat([df_bad, df_full.dropna(axis=1, how="all")])
-    df_month_fixed = df_month_fixed.drop_duplicates(subset=["time"], keep="first")
-    df_month_fixed = df_month_fixed.drop(columns=["time", 0])
-    df_month_fixed = df_month_fixed.sort_values(by="time", ascending=True)
-    df_month_fixed = df_month_fixed.reset_index()
-    df_month_fixed = df_month_fixed.ffill()  # fill from previous days values
-
-    # concat dfs together
-    df_fixed = pd.concat([df_prior, df_month_fixed, df_post])
-    return df_fixed
-
-
-def _tmy_8760_size_check(df: pd.DataFrame) -> pd.DataFrame:
-    """Checks the size of the TMY dataframe for export to ensure that it is explicitly 8760 in size.
-    There are several scenarios where the input TMY dataframe would not be 8760 in size:
-    (1) Size 8761, additional single hour due to time change for local time. Fix removes the duplicate row (typically in Nov.)
-    (2) Size 8759, missing a single hour due to time change for local time. Fix adds the missing row (typically in Mar/Apr) by filling in from the previous hour.
-    (3) Size 8784, 24 extra hours due to inclusion of a leap year February and specific models that retain leap days. Fix removes the additional rows.
-    (4) Size 8783, 24 extra hours due to inclusion of a leap year February and a missing hour due to time change. Fix adds missing row and removes additional leap day rows.
-    (5) Size 8758, missing two single hours due to time change for local time. Fix adds the missing row by filling in from the previous hour. Run twice.
-        e.g. March 2008 and April 2000 are both time change months. Source: https://en.wikipedia.org/wiki/History_of_time_in_the_United_States
-
-    Note: This is a bug introduced by the time zone correction to local time and should be addressed in the future.
+    Checks that:
+    1. No Feb 29 in the dataframe time axis.
+    2. All timestamps are unique.
+    3. Size of the TMY dataframe is explicitly 8760 in size.
 
     Parameters
     ----------
@@ -1263,49 +1132,28 @@ def _tmy_8760_size_check(df: pd.DataFrame) -> pd.DataFrame:
 
     Returns
     -------
-    df : pd.Dataframe
-        Dataframe of TMY to export, explicitly 8760 in size
+    None
+
+    Raises
+    ------
+    ValueError
+        If any of Checks 1-3 fail.
 
     """
-    # first drop any duplicate time rows -- some df with 8760 are 8759 with duplicate rows, i.e., not a true 8760
-    df_to_check = df.copy(deep=True)
-    df_to_check = df_to_check.drop_duplicates(subset=["time"], keep="first")
+    # Time is in string format, to change to datetime to check dates
+    df_dt = pd.to_datetime(df["time"])
+    if ((df_dt.dt.month == 2) & (df_dt.dt.day == 29)).any():
+        raise ValueError("TMY/XMY time column must not contain leap days.")
 
-    # fix cases
-    match len(df_to_check):
-        case 8760:
-            # Find edge case where 8760 has partial 2-29
-            return _leap_day_fix(df_to_check)
-        case 8759:  # Missing hour, add missing row
-            df_to_check = _missing_hour_fix(df_to_check)
-            return df_to_check
-        case 8784:  # Leap day added, remove Feb 29
-            df_to_check = _leap_day_fix(df_to_check)
-            return df_to_check
-        case 8783:  # Leap day added and missing hour
-            # remove leap day
-            df_to_check = _leap_day_fix(df_to_check)
-            # add missing hour
-            df_to_check = _missing_hour_fix(df_to_check)
-            return df_to_check
-        case 8758:  # double missing hour
-            df_to_check = _missing_hour_fix(df_to_check)  # march fix
-            df_to_check = _missing_hour_fix(df_to_check)  # april fix
-            return df_to_check
-        case 8782:  # Leap day and double missing hour
-            # remove leap day
-            df_to_check = _leap_day_fix(df_to_check)
-            # add missing hours
-            df_to_check = _missing_hour_fix(df_to_check)  # march fix
-            df_to_check = _missing_hour_fix(df_to_check)  # april fix
-            return df_to_check
-        case _:  # none of the above
-            print(
-                "Error: The size of the input dataframe ({}) does not comform to standard 8760 size. Please confirm.".format(
-                    len(df)
-                )
+    if not df.time.is_unique:
+        raise ValueError("TMY/XMY time column contains duplicate time stamps.")
+
+    if len(df) != 8760:
+        raise ValueError(
+            "The size of the input dataframe ({}) does not conform to standard 8760 size".format(
+                len(df)
             )
-            return None
+        )
 
 
 def _tmy_reset_time_for_gwl(df: pd.DataFrame, years: Tuple[int, int]) -> pd.DataFrame:
@@ -1392,13 +1240,11 @@ def write_tmy_file(
     if "simulation" in df.columns and "sim" not in df.columns:
         df = df.rename(columns={"simulation": "sim"})
 
-    # size check on TMY dataframe
-    df = _tmy_8760_size_check(df)
+    # size and date check on TMY dataframe
+    _tmy_8760_size_check(df)
 
-    # Normalize time format: fix functions in _tmy_8760_size_check may
-    # convert time to datetime objects (with seconds).  Re-format to
-    # consistent "%Y-%m-%d %H:%M" strings so downstream writers and
-    # _tmy_reset_time_for_gwl see a uniform format.
+    # Normalize time format: Use consistent "%Y-%m-%d %H:%M" strings so
+    # downstream writers and _tmy_reset_time_for_gwl see a uniform format.
     df["time"] = pd.to_datetime(df["time"]).dt.strftime("%Y-%m-%d %H:%M")
 
     if "warming_level" in df.columns:
