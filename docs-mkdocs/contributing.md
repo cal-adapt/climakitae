@@ -16,6 +16,7 @@
 - [Adding a Processor](#adding-a-processor)
 - [Adding a Validator](#adding-a-validator)
 - [PR Checklist](#pr-checklist)
+- [AI Policy](#ai-policy)
 
 ---
 
@@ -215,6 +216,20 @@ Before opening a pull request:
 - [ ] NumPy docstrings on every new public symbol  
 - [ ] New features added to `new_core/`, not `core/`  
 - [ ] Tests added that mirror the source structure  
+- [ ] A human pilot directed and reviewed the change, and AI use is disclosed (see [AI Policy](#ai-policy))  
 
 For significant changes, open a draft PR early and describe the motivation so
 reviewers can give feedback before full implementation.
+
+---
+
+## AI Policy
+
+You can use AI tools as assistants, but each pull request must have a human
+pilot: a person who directs the work, understands every line, runs the tests,
+and answers review comments personally. We do not accept pull requests from
+autonomous agents. If an AI tool wrote a large part of the change, say so in
+the PR description.
+
+Read the full [AI Policy](https://github.com/cal-adapt/climakitae/blob/main/AI_POLICY.md)
+before you open a pull request.

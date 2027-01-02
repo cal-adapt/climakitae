@@ -120,6 +120,8 @@ For setting up a development environment (editable install, tests, formatters), 
 
 When opening a pull request, please tag at least two project maintainers for review.
 
+Each pull request must have a human pilot who directs, reviews, and answers for the change. We do not accept pull requests from autonomous agents. See our [AI Policy](AI_POLICY.md).
+
 ## License
 
 This project is licensed under the BSD 3-Clause License - see the [LICENSE](LICENSE) file for details.

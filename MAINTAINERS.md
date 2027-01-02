@@ -17,6 +17,7 @@ This document covers release tagging, deployment, third-party integrations, and 
 - [Secrets and Credentials](#secrets-and-credentials)
 - [Dependency Management](#dependency-management)
 - [Branch and PR Strategy](#branch-and-pr-strategy)
+- [AI Policy Enforcement](#ai-policy-enforcement)
 - [Checklist: Full Release](#checklist-full-release)
 
 ---
@@ -85,7 +86,7 @@ Version format follows [Semantic Versioning](https://semver.org/):
 
 The [`publish.yml`](.github/workflows/publish.yml) workflow runs automatically on every published GitHub release. It:
 
-1. Runs the basic test suite (`-m "not advanced"`)
+1. Runs the basic test suite (`-m "not advanced"`). **These tests do not block the release:** the step ends with `|| echo "Tests failed but continuing"`. Confirm that CI on `main` is green before you publish a release.
 2. Builds the wheel and sdist with `python -m build`
 3. Validates the artifacts with `twine check`
 4. Publishes via **[PyPA Trusted Publishing](https://docs.pypi.org/trusted-publishers/)** — no API token is stored in the repo
@@ -172,9 +173,9 @@ Hosted at <https://cal-adapt.github.io/climakitae/>. Deployed automatically by t
 
 - Source: `docs-mkdocs/` directory + `mkdocs.yml`
 - Configuration: [`mkdocs.yml`](mkdocs.yml)
-- Local preview: `mkdocs serve` (from repo root)
-- Strict build (mirrors CI): `mkdocs build --strict`
-- Requirements: `docs/requirements-mkdocs.txt`
+- Local preview: `uv run --extra docs mkdocs serve` (from repo root)
+- Strict build (mirrors CI): `uv run --extra docs mkdocs build --strict`
+- Requirements: the `docs` extra in `pyproject.toml` for local builds; `docs-mkdocs/requirements-mkdocs.txt` for the CI workflows
 
 For releases, make sure all new public symbols have NumPy-style docstrings before tagging — the docs build will fail otherwise.
 
@@ -185,9 +186,9 @@ For releases, make sure all new public symbols have NumPy-style docstrings befor
 | Workflow | File | Trigger | What it does |
 |----------|------|---------|--------------|
 | `ci-main` | [`ci-main.yml`](.github/workflows/ci-main.yml) | Push to `main` | Black lint + full test suite on Python 3.12 & 3.13 + Codecov upload |
-| `ci-not-main` | [`ci-not-main.yml`](.github/workflows/ci-not-main.yml) | Push to any non-`main` branch | Black lint + basic tests (`not advanced`) on Python 3.12 & 3.13 |
-| `ci-not-main-pr` | [`ci-not-main-pr.yml`](.github/workflows/ci-not-main-pr.yml) | PR events (synchronize, reopened, labeled) | Black lint + basic tests always; advanced tests added when PR has **"Advanced Testing"** label |
-| `publish` | [`publish.yml`](.github/workflows/publish.yml) | GitHub Release published (or manual dispatch) | Basic tests → build wheel + sdist → `twine check` → publish to PyPI via Trusted Publishing |
+| `ci-not-main` | [`ci-not-main.yml`](.github/workflows/ci-not-main.yml) | Push to any non-`main` branch; PR events (synchronize, reopened, labeled, unlabeled) | Black lint + basic tests (`not advanced`) on Python 3.12 & 3.13 |
+| `ci-not-main-pr` | [`ci-not-main-pr.yml`](.github/workflows/ci-not-main-pr.yml) | PR events (synchronize, reopened, labeled, unlabeled) | Black lint + basic tests always; advanced tests added when PR has **"Advanced Testing"** label |
+| `publish` | [`publish.yml`](.github/workflows/publish.yml) | GitHub Release published (or manual dispatch) | Basic tests (non-blocking) → build wheel + sdist → `twine check` → publish to PyPI via Trusted Publishing |
 | `docs-mkdocs` | [`docs-mkdocs.yml`](.github/workflows/docs-mkdocs.yml) | Push to `main` or `v*` tag (or manual dispatch) | Builds MkDocs site and deploys to GitHub Pages |
 | `docs-check` | [`docs-check.yml`](.github/workflows/docs-check.yml) | PRs touching `docs-mkdocs/**`, `mkdocs.yml`, or `docs/requirements-mkdocs.txt` | Strict MkDocs build (warnings as errors) + Lychee external link check |
 | `docs-coverage-check` | [`docs-coverage-check.yml`](.github/workflows/docs-coverage-check.yml) | PRs touching `climakitae/**/*.py` (or manual dispatch) | Flags public modules with no docs-mkdocs coverage; report-only, does not fail the build |
@@ -209,10 +210,10 @@ Secrets are managed under **GitHub → Settings → Secrets and Variables → Ac
 
 ## Dependency Management
 
-climakitae uses **[uv](https://docs.astral.sh/uv/)** for environment management. The lock file (`uv.lock`) pins all transitive dependencies for reproducible installs.
+climakitae uses **[uv](https://docs.astral.sh/uv/)** for environment management. Dependencies and their version ranges live in `pyproject.toml`.
 
-- After adding or removing a dependency in `pyproject.toml`, run `uv sync` to update the lock file and commit both files together.
-- Keep `uv.lock` committed so CI and contributors get the exact same environment.
+- `uv.lock` is **not** committed. It was removed from the repository in `4b802fd2`. CI installs from `pyproject.toml` with `uv pip install -e ".[dev]"`, so each CI run resolves the newest versions that the ranges allow.
+- After adding or removing a dependency in `pyproject.toml`, run `uv sync` locally and run the basic test suite before you open the PR.
 - Review the `dependencies` list in `pyproject.toml` before each release. Remove version upper-bounds that are no longer necessary, and tighten any that are required for correctness.
 
 ---
@@ -223,8 +224,26 @@ climakitae uses **[uv](https://docs.astral.sh/uv/)** for environment management.
 - Feature branches: `feature/<short-description>`
 - Bug fix branches: `fix/<short-description>`
 - Documentation branches: `docs/<issue-or-description>`
-- PRs require at least one review approval before merge.
 - Squash-merge is preferred to keep the `main` history readable.
+
+The **"Require PR"** repository ruleset on the default branch enforces these rules (GitHub → Settings → Rules → Rulesets):
+
+- **Two approving reviews**, and at least one approval from the **Analytics** team.
+- Required status checks: `test (Python 3.12)` and `test (Python 3.13)`.
+- No force pushes and no branch deletion.
+- Organization admins and the repository admin role can bypass the ruleset. Use the bypass only for emergencies.
+
+---
+
+## AI Policy Enforcement
+
+The [AI Policy](AI_POLICY.md) states that each PR must have a human pilot and that we do not accept PRs from autonomous agents. As a maintainer:
+
+- Close PRs that an autonomous agent opened with no human pilot. Link to `AI_POLICY.md` in the closing comment. Do not review the code.
+- Check the human-pilot checkbox and the AI disclosure in each PR description. If an item is missing, ask the author to add it before you review.
+- If the author cannot explain their change when you ask, request that they remove that part or close the PR.
+- Only maintainers can start a cloud agent (for example, the GitHub Copilot coding agent) that opens a PR. The maintainer who starts the agent owns the PR, and a second maintainer must approve it before merge.
+- If a contributor repeatedly submits agent-generated work with no human pilot, you can block them from the repository. Tell the other maintainers first.
 
 ---
 
@@ -233,13 +252,13 @@ climakitae uses **[uv](https://docs.astral.sh/uv/)** for environment management.
 Use this checklist when cutting a release:
 
 - [ ] All CI checks on `main` are green
-- [ ] `uv.lock` is up to date and committed
-- [ ] CHANGELOG / release notes drafted
+- [ ] `pyproject.toml` dependency ranges reviewed
+- [ ] Release notes drafted
 - [ ] NumPy docstrings present on all new public symbols
-- [ ] `black climakitae/ tests/` and `isort climakitae/ tests/` pass locally
+- [ ] `black climakitae/ tests/` and `isort --profile black climakitae/ tests/` pass locally
 - [ ] Advanced tests pass (`uv run python -m pytest -m "advanced"`)
-- [ ] ReadTheDocs build preview looks correct (`mkdocs serve`)
-- [ ] `.zenodo.json` author list and metadata is accurate
+- [ ] MkDocs strict build passes and the preview looks correct (`uv run --extra docs mkdocs build --strict`, `uv run --extra docs mkdocs serve`)
+- [ ] Zenodo metadata is accurate (`.zenodo.json`, if you added one)
 - [ ] Version bump is correct per semver (setuptools_scm reads the tag automatically)
 - [ ] Annotated git tag pushed: `git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`
 - [ ] GitHub Release published from the tag (triggers PyPI publish)
