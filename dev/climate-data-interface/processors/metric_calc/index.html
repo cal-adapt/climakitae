@@ -2722,14 +2722,14 @@
     Dispatch --&gt; UpdateCtx[update_context]
     UpdateCtx --&gt; End([Output])
 
-    click Init "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L145" "__init__"
-    click SetupOIX "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L191" "_setup_one_in_x_parameters"
-    click SetupTh "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L262" "_setup_threshold_parameters"
-    click Exec "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L305" "execute"
-    click BasicFn "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L372" "_calculate_metrics_single"
-    click ThFn "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L512" "_calculate_threshold_single"
-    click OIXFn "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L595" "_calculate_one_in_x_single"
-    click UpdateCtx "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L1387" "update_context"</code></pre>
+    click Init "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L147" "__init__"
+    click SetupOIX "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/_one_in_x.py#L44" "_setup_one_in_x_parameters"
+    click SetupTh "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L208" "_setup_threshold_parameters"
+    click Exec "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L251" "execute"
+    click BasicFn "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L330" "_calculate_metrics_single"
+    click ThFn "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L602" "_calculate_threshold_single"
+    click OIXFn "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/_one_in_x.py#L143" "_calculate_one_in_x_single"
+    click UpdateCtx "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L685" "update_context"</code></pre>
 <h3 id="basic-percentiles-flow">Basic / percentiles flow</h3>
 <pre class="mermaid"><code>flowchart TD
     A([_calculate_metrics_single]) --&gt; B[Resolve dim list;&lt;br/&gt;warn and skip if dim missing]
@@ -2772,7 +2772,7 @@ dimensions.</p>
     Consec --&gt; Resamp[Resample by period year or month;&lt;br/&gt;count qualifying timesteps]
     Resamp --&gt; End([Output: count per period])
 
-    click Start "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L512" "_calculate_threshold_single"</code></pre>
+    click Start "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L602" "_calculate_threshold_single"</code></pre>
 <p><code>thresholds</code> config keys (validated in <code>_setup_threshold_parameters</code>):</p>
 <table>
 <thead>
@@ -2854,13 +2854,13 @@ query validation rejects this mode for multi-variable queries.</p>
     BatchLoop --&gt;|all batches done| Concat[xr.concat batch results\nalong sim dim]
     Concat --&gt; End([Output: Dataset with\nreturn_values and p_values])
 
-    click Start "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L595" "_calculate_one_in_x_single"
-    click Preproc "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L1348" "_preprocess_variable_for_one_in_x"
-    click Vectorized "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L850" "_calculate_one_in_x_vectorized"
-    click AdaptBatch "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L929" "_calculate_adaptive_batch_size"
-    click SpatBatch "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L1216" "_fit_with_early_spatial_batching"
-    click BlockMax "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L1039" "_process_simulation_batch"
-    click FitVec "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/metric_calc.py#L1167" "_fit_distributions_vectorized"</code></pre>
+    click Start "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/_one_in_x.py#L143" "_calculate_one_in_x_single"
+    click Preproc "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/_one_in_x.py#L1300" "_preprocess_variable_for_one_in_x"
+    click Vectorized "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/_one_in_x.py#L584" "_calculate_one_in_x_vectorized"
+    click AdaptBatch "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/_one_in_x.py#L665" "_calculate_adaptive_batch_size"
+    click SpatBatch "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/_one_in_x.py#L1172" "_fit_with_early_spatial_batching"
+    click BlockMax "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/_one_in_x.py#L775" "_process_simulation_batch"
+    click FitVec "https://github.com/cal-adapt/climakitae/blob/main/climakitae/new_core/processors/_one_in_x.py#L1004" "_fit_distributions_vectorized"</code></pre>
 <p><code>one_in_x</code> config keys (validated in <code>_setup_one_in_x_parameters</code>):</p>
 <table>
 <thead>
@@ -3091,7 +3091,7 @@ when supplied inside a <code>by_variable</code> entry.</p>
 </tr>
 <tr>
 <td><code>_setup_one_in_x_parameters</code></td>
-<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_setup_one_in_x_parameters+path%3Ametric_calc.py&amp;type=code">View on Github</a></td>
+<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_setup_one_in_x_parameters+path%3A_one_in_x.py&amp;type=code">View on Github</a></td>
 <td>Validate periods/values, set distribution &amp; defaults</td>
 </tr>
 <tr>
@@ -3116,42 +3116,42 @@ when supplied inside a <code>by_variable</code> entry.</p>
 </tr>
 <tr>
 <td><code>_calculate_one_in_x_single</code></td>
-<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_calculate_one_in_x_single+path%3Ametric_calc.py&amp;type=code">View on Github</a></td>
+<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_calculate_one_in_x_single+path%3A_one_in_x.py&amp;type=code">View on Github</a></td>
 <td>Drives 1-in-X analysis per simulation</td>
 </tr>
 <tr>
 <td><code>_fit_return_variable_1d</code></td>
-<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_fit_return_variable_1d+path%3Ametric_calc.py&amp;type=code">View on Github</a></td>
+<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_fit_return_variable_1d+path%3A_one_in_x.py&amp;type=code">View on Github</a></td>
 <td>Per-pixel distribution fit</td>
 </tr>
 <tr>
 <td><code>_calculate_one_in_x_vectorized</code></td>
-<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_calculate_one_in_x_vectorized+path%3Ametric_calc.py&amp;type=code">View on Github</a></td>
+<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_calculate_one_in_x_vectorized+path%3A_one_in_x.py&amp;type=code">View on Github</a></td>
 <td>Vectorized fit pathway</td>
 </tr>
 <tr>
 <td><code>_calculate_adaptive_batch_size</code></td>
-<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_calculate_adaptive_batch_size+path%3Ametric_calc.py&amp;type=code">View on Github</a></td>
+<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_calculate_adaptive_batch_size+path%3A_one_in_x.py&amp;type=code">View on Github</a></td>
 <td>Pick spatial batch size from dataset shape</td>
 </tr>
 <tr>
 <td><code>_process_simulation_batch</code></td>
-<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_process_simulation_batch+path%3Ametric_calc.py&amp;type=code">View on Github</a></td>
+<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_process_simulation_batch+path%3A_one_in_x.py&amp;type=code">View on Github</a></td>
 <td>Run one batch through the fit pipeline</td>
 </tr>
 <tr>
 <td><code>_fit_distributions_vectorized</code></td>
-<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_fit_distributions_vectorized+path%3Ametric_calc.py&amp;type=code">View on Github</a></td>
+<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_fit_distributions_vectorized+path%3A_one_in_x.py&amp;type=code">View on Github</a></td>
 <td>NumPy-vectorized fitting</td>
 </tr>
 <tr>
 <td><code>_fit_with_early_spatial_batching</code></td>
-<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_fit_with_early_spatial_batching+path%3Ametric_calc.py&amp;type=code">View on Github</a></td>
+<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_fit_with_early_spatial_batching+path%3A_one_in_x.py&amp;type=code">View on Github</a></td>
 <td>Memory-aware spatial batching</td>
 </tr>
 <tr>
 <td><code>_preprocess_variable_for_one_in_x</code></td>
-<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_preprocess_variable_for_one_in_x+path%3Ametric_calc.py&amp;type=code">View on Github</a></td>
+<td><a href="https://github.com/search?q=repo%3Acal-adapt%2Fclimakitae+symbol%3A_preprocess_variable_for_one_in_x+path%3A_one_in_x.py&amp;type=code">View on Github</a></td>
 <td>Apply user-supplied preprocessing</td>
 </tr>
 <tr>
